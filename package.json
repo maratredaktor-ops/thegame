@@ -1,0 +1,10 @@
+{
+  "name": "sbs-game",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Браузерная игра «Выездная служба»",
+  "packageManager": "pnpm@10.12.1",
+  "scripts": {
+    "test": "pnpm -r --if-present test"
+  }
+}
