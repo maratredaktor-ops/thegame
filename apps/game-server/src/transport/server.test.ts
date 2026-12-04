@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { on, once } from "node:events";
 import { test } from "node:test";
 import {
-  commandResultSchema, equipmentPath, invitationsPath, playerCommandResultSchema, playerSessionPath,
+  commandResultSchema, communicationResultSchema, communicationsStateSchema, equipmentPath, invitationsPath,
+  playerCommandResultSchema, playerSessionPath, voiceGrantPath,
   sessionPath, worldMessageSchema, worldStreamPath,
 } from "@sbs/contracts";
 import type WebSocket from "ws";
@@ -223,4 +224,56 @@ test("equipment mutations survive a lost reply and reject stale commands after a
   assert.equal(final.type, "snapshot");
   assert.equal(final.revision, next.revision);
   assert.equal(final.self?.atm?.version, next.self?.atm?.version);
+});
+
+test("the text stream stays usable when a configured media server cannot respond", { timeout: 8000 }, async (t) => {
+  const app = await buildServer(key, false, false, {
+    publicUrl: "ws://127.0.0.1:1",
+    apiUrl: "http://127.0.0.1:1",
+    apiKey: "test-media",
+    secret: "test-media-development-only-secret",
+  });
+  let socket: WebSocket | undefined;
+  t.after(async () => {
+    socket?.terminate();
+    await app.close();
+  });
+  await app.ready();
+
+  const organizer = { authorization: "Bearer " + key };
+  const invited = await app.inject({
+    method: "POST", url: invitationsPath, headers: organizer, payload: { playerId: "engineer-a" },
+  });
+  const session = await app.inject({
+    method: "POST", url: playerSessionPath, payload: { code: invited.json().code },
+  });
+  const { name, value } = session.cookies[0];
+  const headers = { cookie: name + "=" + value };
+  let queue: ReturnType<typeof on>;
+  socket = await app.injectWS(worldStreamPath, { headers }, {
+    onInit(connection) { queue = on(connection, "message"); },
+  });
+  async function take() {
+    const { value: [raw] } = await queue.next();
+    return JSON.parse(raw.toString()) as unknown;
+  }
+  assert.equal(worldMessageSchema.parse(await take()).type, "snapshot");
+  socket.send(JSON.stringify({ type: "comms.subscribe" }));
+  assert.ok(communicationsStateSchema.parse(await take()).audioConfigured);
+  socket.send(JSON.stringify({ type: "voice.listen", enabled: true, commandId: randomUUID() }));
+  const voice = communicationsStateSchema.parse(await take()).voice;
+  assert.ok(voice);
+  assert.ok(communicationResultSchema.parse(await take()).ok);
+  const grant = await app.inject({ method: "POST", url: voiceGrantPath, headers, payload: { room: voice.room } });
+  assert.equal(grant.statusCode, 503);
+
+  const commandId = randomUUID();
+  const chat = { type: "chat.local", text: "Связь по тексту работает", commandId };
+  socket.send(JSON.stringify(chat));
+  const delivered = communicationsStateSchema.parse(await take());
+  assert.equal(delivered.messages[0].id, commandId);
+  const result = communicationResultSchema.parse(await take());
+  assert.ok(result.ok);
+  socket.send(JSON.stringify(chat));
+  assert.deepEqual(communicationResultSchema.parse(await take()), result);
 });

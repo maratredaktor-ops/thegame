@@ -21,7 +21,8 @@
   ],
   "engineers": [
     { "id": "engineer-a", "label": "Инженер А", "spawnNodeId": "spawn-a", "missionIds": ["mission-atm-before-opening"], "spareLinkModules": 1 },
-    { "id": "engineer-b", "label": "Инженер Б", "spawnNodeId": "spawn-b", "missionIds": [], "spareLinkModules": 0 }
+    { "id": "engineer-b", "label": "Инженер Б", "spawnNodeId": "spawn-b", "missionIds": [], "spareLinkModules": 0 },
+    { "id": "engineer-c", "label": "Инженер В", "spawnNodeId": "spawn-b", "missionIds": [], "spareLinkModules": 0 }
   ],
   "events": [
     { "id": "event-accident-01", "reason": "Авария на подъезде к банку", "edgeIds": ["edge-blocked"], "durationSeconds": 32 },

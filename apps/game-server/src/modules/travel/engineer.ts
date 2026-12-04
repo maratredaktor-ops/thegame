@@ -346,6 +346,14 @@ export function createEngineerTravel(
       return views;
     },
 
+    position(playerId: string, now: number) {
+      const engineer = engineers.get(playerId);
+      if (!engineer?.visible) return;
+      const section = engineer.schedule?.[0]?.section;
+      if (!section || engineer.status !== "moving") return engineer.pose;
+      return samplePolyline(section.geometry, (now - section.startsAt) / (section.endsAt - section.startsAt));
+    },
+
     isAt(playerId: string, locationId: string) {
       const engineer = engineers.get(playerId);
       return engineer?.visible && engineer.status === "arrived" && engineer.nodeId === locationId;

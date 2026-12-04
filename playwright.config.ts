@@ -1,8 +1,11 @@
+import { resolve } from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const quarterURL = "http://127.0.0.1:4173";
 const engineerURL = "http://127.0.0.1:4174";
 const equipmentURL = "http://127.0.0.1:4175";
+const voiceURL = "http://127.0.0.1:4176";
+const voiceConfigured = !!(process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET);
 
 function servers(baseURL: string, serverPort: string) {
   const backendEnv: Record<string, string> = {
@@ -26,9 +29,27 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_EXECUTABLE },
   },
   projects: [
-    { name: "quarter", testIgnore: ["**/engineer.spec.ts", "**/equipment.spec.ts"], use: { baseURL: quarterURL } },
+    { name: "quarter", testIgnore: ["**/engineer.spec.ts", "**/equipment.spec.ts", "**/voice.spec.ts"], use: { baseURL: quarterURL } },
     { name: "engineer", testMatch: "**/engineer.spec.ts", use: { baseURL: engineerURL } },
     { name: "equipment", testMatch: "**/equipment.spec.ts", use: { baseURL: equipmentURL } },
+    ...(voiceConfigured ? [{
+      name: "voice",
+      testMatch: "**/voice.spec.ts",
+      use: {
+        baseURL: voiceURL,
+        launchOptions: {
+          executablePath: process.env.CHROMIUM_EXECUTABLE,
+          args: [
+            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+            "--autoplay-policy=no-user-gesture-required",
+            "--use-file-for-fake-audio-capture=" + resolve(__dirname, "tests/e2e/fixtures/voice-tone.wav"),
+          ],
+        },
+      },
+    }] : []),
   ],
-  webServer: [...servers(quarterURL, "3301"), ...servers(engineerURL, "3302"), ...servers(equipmentURL, "3303")],
+  webServer: [
+    ...servers(quarterURL, "3301"), ...servers(engineerURL, "3302"), ...servers(equipmentURL, "3303"),
+    ...(voiceConfigured ? servers(voiceURL, "3304") : []),
+  ],
 });

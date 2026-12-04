@@ -234,3 +234,20 @@ h1 { font-size: clamp(24px, 3.2vw, 36px); letter-spacing: -.025em; }
 .phone-button.primary { background: #3b7289; }
 .offer-eta, .road-reason { color: #ffdfa8; }
 .command-error { color: #ffd9ca; }
+
+.communications { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #3b5064; }
+.communications p { margin: 0; }
+.communications label, .comms-compose, .comms-call { display: grid; gap: 6px; }
+.communications button, .communications input, .communications select {
+  max-width: 100%;
+  border: 1px solid #60819e;
+  border-radius: 6px;
+  padding: 6px 9px;
+  color: #eef7ff;
+  background: #182b3e;
+}
+.communications button[aria-pressed="true"], .communications button:active { background: #38617a; }
+.communications button:disabled { opacity: .6; }
+.comms-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.comms-messages { display: grid; gap: 6px; margin: 0; padding: 0; max-height: 200px; overflow: auto; list-style: none; }
+.comms-messages li { overflow-wrap: anywhere; }

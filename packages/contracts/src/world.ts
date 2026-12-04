@@ -192,3 +192,5 @@ export type PedestrianSignal = z.infer<typeof pedestrianSignalSchema>;
 export type MobileEntity = Van | Pedestrian;
 
 export type ActivateRoadEvent = z.infer<typeof roadEventCommandSchema>;
+
+export * from "./communications";

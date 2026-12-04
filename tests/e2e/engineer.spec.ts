@@ -62,7 +62,8 @@ test("invited engineers share the map, with a private detour and the same trip a
     second.on("websocket", (socket) => {
       if (!socket.url().endsWith(worldStreamPath)) return;
       socket.on("framereceived", ({ payload }) => {
-        observerFrames.push(worldMessageSchema.parse(JSON.parse(payload.toString())));
+        const message = worldMessageSchema.safeParse(JSON.parse(payload.toString()));
+        if (message.success) observerFrames.push(message.data);
       });
     });
 

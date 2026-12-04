@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import type { EquipmentFeedback, MobileEntity } from "@sbs/contracts";
+import type { CommunicationsState, EquipmentFeedback, MobileEntity } from "@sbs/contracts";
+import { Communications, communicationErrors } from "../features/communications/Communications";
 import { BankBranch } from "../features/locations/BankBranch";
 import { QuarterMap } from "../features/map/QuarterMap";
 import { EngineerPhone, TripStatus } from "../features/phone/EngineerPhone";
 import { checkSession, startSession, watchWorld } from "../transport/world";
-import type { Connection, PlayerAction, SyncedQuarter } from "../transport/world";
+import type { CommunicationAction, Connection, PlayerAction, SyncedQuarter } from "../transport/world";
 import "./style.css";
 
 const connectionText: Record<Connection, string> = {
@@ -102,12 +103,20 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [panel, setPanel] = useState<"objects" | "phone" | "branch">("objects");
   const [commandError, setCommandError] = useState("");
   const [equipmentFeedback, setEquipmentFeedback] = useState<EquipmentFeedback>();
+  const [comms, setComms] = useState<CommunicationsState>();
+  const [commsOpen, setCommsOpen] = useState(false);
+  const [peerId, setPeerId] = useState("");
+  const [commsNotice, setCommsNotice] = useState("");
+  const reportId = useRef<string>(undefined);
   const controls = useRef<ReturnType<typeof watchWorld>>(null);
 
   useEffect(() => {
     const stream = watchWorld(setConnection, setQuarter, onSessionExpired, (reply) => {
       setCommandError(reply.ok ? "" : commandErrorText[reply.error ?? ""] ?? "Действие недоступно.");
       setEquipmentFeedback(reply.equipmentFeedback);
+    }, setComms, (result) => {
+      if (!result.ok) setCommsNotice(communicationErrors[result.error ?? ""] ?? "Действие связи недоступно.");
+      else if (result.commandId === reportId.current) setCommsNotice("Жалоба отправлена.");
     });
     controls.current = stream;
     return () => { stream.stop(); controls.current = null; };
@@ -118,6 +127,18 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
   const selected = quarter?.entities.find((entity) => entity.id === selectedId);
   const chosenEngineer = quarter?.engineers.find((engineer) => engineer.id === selectedId);
   const connected = connection === "online";
+
+  const hasComms = !!comms;
+  const inside = panel === "branch" && !!self?.atm;
+  useEffect(() => {
+    if (connected && hasComms) controls.current?.communicate({ type: "voice.location", inside });
+  }, [inside, connected, hasComms]);
+
+  function communicate(command: CommunicationAction) {
+    setCommsNotice("");
+    const id = controls.current?.communicate(command);
+    if (command.type === "comms.report") reportId.current = id;
+  }
 
   function select(id: string) {
     setSelectedId(id);
@@ -197,9 +218,20 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
                   <section className="selection" aria-label="Выбранный инженер">
                     <h3>{chosenEngineer.label}</h3>
                     {chosenEngineer.travel.status === "moving" && <span>В пути</span>}
+                    {self && chosenEngineer.id !== self.playerId && (
+                      <button type="button" className="phone-button" onClick={() => {
+                        setPeerId(chosenEngineer.id);
+                        setCommsOpen(true);
+                      }}>Связаться</button>
+                    )}
                   </section>
                 )}
               </>
+            )}
+            {self && (
+              <Communications state={comms} connected={connected} peers={quarter.engineers} playerId={self.playerId}
+                open={commsOpen} peerId={peerId} notice={commsNotice} onPeer={setPeerId}
+                onToggle={() => setCommsOpen(!commsOpen)} send={communicate} />
             )}
           </aside>
         </div>

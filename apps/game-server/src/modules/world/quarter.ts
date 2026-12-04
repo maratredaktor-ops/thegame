@@ -259,6 +259,12 @@ export function createQuarter(content: Quarter, navigation: NavigationContent, s
       };
     },
 
+    communicationsPosition(playerId: string, now: number, inside: boolean) {
+      if (inside && pilot && engineers?.isAt(playerId, pilot.bank.id)) return { location: pilot.bank.label };
+      const pose = engineers?.position(playerId, now);
+      return pose ? { pose } : undefined;
+    },
+
     activateEngineer(id: string) {
       return engineers?.activate(id) ? publishEngineers() : undefined;
     },

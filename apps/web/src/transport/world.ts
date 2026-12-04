@@ -1,12 +1,14 @@
 import {
+  communicationsStateSchema, communicationResultSchema,
   accessSessionPath, playerCommandResultSchema, playerSessionPath, sessionPath, snapshotRequestSchema,
   worldId, worldMessageSchema, worldStreamPath,
 } from "@sbs/contracts";
-import type { PlayerCommand, PlayerCommandResult, WorldSnapshot } from "@sbs/contracts";
+import type { CommunicationCommand, CommunicationResult, CommunicationsState, PlayerCommand, PlayerCommandResult, WorldSnapshot } from "@sbs/contracts";
 
 export type Connection = "connecting" | "online" | "recovering" | "reconnecting";
 type WithoutCommandId<Command> = Command extends { commandId: string } ? Omit<Command, "commandId"> : never;
 export type PlayerAction = WithoutCommandId<PlayerCommand>;
+export type CommunicationAction = WithoutCommandId<CommunicationCommand>;
 
 export interface SyncedQuarter {
   snapshot: WorldSnapshot;
@@ -30,12 +32,15 @@ export function watchWorld(
   show: (quarter: SyncedQuarter) => void,
   onSessionExpired: () => void,
   showResult: (result: PlayerCommandResult) => void,
+  showCommunications: (state: CommunicationsState | undefined) => void,
+  showCommunicationResult: (result: CommunicationResult) => void,
 ) {
   let socket: WebSocket;
   let retry: number;
   let ready = false;
   const abort = new AbortController();
   const outstanding = new Map<string, PlayerCommand>();
+  const pendingCommunications = new Map<string, CommunicationCommand>();
 
   function connect() {
     const url = new URL(worldStreamPath, window.location.href);
@@ -45,6 +50,7 @@ export function watchWorld(
     let world: WorldSnapshot | undefined;
     let serverTimeOffset = 0;
     let waitingForSnapshot = true;
+    let communicationsConnected = false;
 
     current.onmessage = (event: MessageEvent<string>) => {
       if (abort.signal.aborted) return;
@@ -52,6 +58,18 @@ export function watchWorld(
       try {
         payload = JSON.parse(event.data);
       } catch {
+        return;
+      }
+
+      const communications = communicationsStateSchema.safeParse(payload);
+      if (communications.success) {
+        showCommunications(communications.data);
+        return;
+      }
+      const communicationResult = communicationResultSchema.safeParse(payload);
+      if (communicationResult.success) {
+        pendingCommunications.delete(communicationResult.data.commandId);
+        showCommunicationResult(communicationResult.data);
         return;
       }
 
@@ -72,6 +90,11 @@ export function watchWorld(
         show({ snapshot: world, serverTimeOffset });
         setConnection("online");
         if (world.self) {
+          if (!communicationsConnected) {
+            current.send(JSON.stringify({ type: "comms.subscribe" }));
+            communicationsConnected = true;
+            for (const command of pendingCommunications.values()) current.send(JSON.stringify(command));
+          }
           for (const command of outstanding.values()) current.send(JSON.stringify(command));
         }
         return;
@@ -112,6 +135,7 @@ export function watchWorld(
     current.onclose = () => {
       if (abort.signal.aborted) return;
       ready = false;
+      showCommunications(undefined);
       setConnection("reconnecting");
       retry = window.setTimeout(async () => {
         const session = await checkSession(abort.signal).catch(() => undefined);
@@ -133,6 +157,17 @@ export function watchWorld(
       const command = { ...action, commandId: crypto.randomUUID() };
       outstanding.set(command.commandId, command);
       socket.send(JSON.stringify(command));
+    },
+
+    communicate(action: CommunicationAction) {
+      if (!ready || socket.readyState !== WebSocket.OPEN) return;
+      const command = { ...action, commandId: crypto.randomUUID() };
+      if (command.type === "chat.direct" || command.type === "chat.local" ||
+          command.type === "voice.mute" || command.type === "comms.report") {
+        pendingCommunications.set(command.commandId, command);
+      }
+      socket.send(JSON.stringify(command));
+      return command.commandId;
     },
 
     stop() {
