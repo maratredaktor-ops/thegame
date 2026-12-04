@@ -1,0 +1,52 @@
+{
+  "nodes": [
+    { "id": "spawn-van", "label": "Восточный въезд", "x": 12, "y": 5.75 },
+    { "id": "bank-turn", "label": "Подъезд к банку", "x": 6.1, "y": 5.75 },
+    { "id": "bank-parking", "label": "Парковка банка", "x": 4.7, "y": 4.25 },
+    {"id": "spawn-a", "label": "Восточный въезд", "x": 12, "y": 6.85},
+    {"id": "engineer-turn", "label": "Основной перекрёсток", "x": 8.35, "y": 6.85},
+    {"id": "branch-01", "label": "Отделение банка", "x": 4.7, "y": 4.25},
+    {"id": "detour-corner", "label": "Северный объезд", "x": 8.35, "y": 4.45},
+    {"id": "spawn-b", "label": "Северный въезд", "x": 9.4, "y": 1.6}
+  ],
+  "edges": [
+    {
+      "id": "edge-van-open", "from": "spawn-van", "to": "bank-turn",
+      "durationSeconds": 14, "closable": true,
+      "geometry": [{ "x": 12, "y": 5.75 }, { "x": 6.1, "y": 5.75 }]
+    },
+    {
+      "id": "edge-van-blocked", "from": "bank-turn", "to": "bank-parking",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [
+        { "x": 6.1, "y": 5.75 }, { "x": 5.2, "y": 5.75 },
+        { "x": 4.7, "y": 5.25 }, { "x": 4.7, "y": 4.25 }
+      ]
+    },
+    {
+      "id": "edge-open", "from": "spawn-a", "to": "engineer-turn",
+      "durationSeconds": 14, "closable": true,
+      "geometry": [{"x": 12, "y": 6.85}, {"x": 8.35, "y": 6.85}]
+    },
+    {
+      "id": "edge-blocked", "from": "engineer-turn", "to": "branch-01",
+      "durationSeconds": 8, "closable": true,
+      "geometry": [{"x": 8.35, "y": 6.85}, {"x": 5.15, "y": 6.85}, {"x": 4.7, "y": 6.35}, {"x": 4.7, "y": 4.25}]
+    },
+    {
+      "id": "edge-detour-north", "from": "engineer-turn", "to": "detour-corner",
+      "durationSeconds": 5, "closable": true,
+      "geometry": [{"x": 8.35, "y": 6.85}, {"x": 8.35, "y": 4.45}]
+    },
+    {
+      "id": "edge-detour-bank", "from": "detour-corner", "to": "branch-01",
+      "durationSeconds": 8, "closable": true,
+      "geometry": [{"x": 8.35, "y": 4.45}, {"x": 5.1, "y": 4.45}, {"x": 4.7, "y": 4.25}]
+    },
+    {
+      "id": "edge-observer-in", "from": "spawn-b", "to": "detour-corner",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [{"x": 9.4, "y": 1.6}, {"x": 9.4, "y": 4.0}, {"x": 8.35, "y": 4.45}]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "bank": {
+    "id": "branch-01",
+    "mapEntityId": "bank-01",
+    "label": "Отделение банка",
+    "address": "Зимний квартал, ул. Снежная, 1"
+  },
+  "atm": {
+    "id": "atm-01",
+    "branchId": "branch-01",
+    "symptom": "Банкомат не обслуживает клиентов.",
+    "initialFault": "fault-power-off"
+  },
+  "missions": [
+    {
+      "id": "mission-atm-before-opening",
+      "title": "Банкомат перед открытием",
+      "symptom": "Банкомат не обслуживает клиентов.",
+      "kit": ["Диагностический мультиметр", "Запасной кабель питания"]
+    }
+  ],
+  "engineers": [
+    { "id": "engineer-a", "label": "Инженер А", "spawnNodeId": "spawn-a", "missionIds": ["mission-atm-before-opening"], "spareLinkModules": 1 },
+    { "id": "engineer-b", "label": "Инженер Б", "spawnNodeId": "spawn-b", "missionIds": [], "spareLinkModules": 0 }
+  ],
+  "events": [
+    { "id": "event-accident-01", "reason": "Авария на подъезде к банку", "edgeIds": ["edge-blocked"], "durationSeconds": 32 },
+    { "id": "event-no-detour-01", "reason": "Подъезды к банку перекрыты", "edgeIds": ["edge-blocked", "edge-detour-north"], "durationSeconds": 22 }
+  ]
+}

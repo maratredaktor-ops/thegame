@@ -5,6 +5,21 @@
   "description": "Браузерная игра «Выездная служба»",
   "packageManager": "pnpm@10.12.1",
   "scripts": {
-    "test": "pnpm -r --if-present test"
+    "dev": "pnpm --parallel --filter @sbs/web --filter @sbs/game-server dev",
+    "build": "pnpm --filter @sbs/web build",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm -r --if-present test",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@sbs/contracts": "workspace:*",
+    "@playwright/test": "1.60.0",
+    "@types/node": "^22.15.0",
+    "typescript": "~5.9.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

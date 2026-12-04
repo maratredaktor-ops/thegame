@@ -1,0 +1,53 @@
+{
+  "worldId": "winter-pilot",
+  "name": "Зимний квартал",
+  "size": { "width": 13, "depth": 11 },
+  "surfaces": [
+    { "kind": "walkway", "x": 0, "y": 4.7, "width": 13, "depth": 3.2 },
+    { "kind": "walkway", "x": 7.3, "y": 0, "width": 3.2, "depth": 11 },
+    { "kind": "road", "x": 0, "y": 5.2, "width": 13, "depth": 2.2 },
+    { "kind": "road", "x": 7.8, "y": 0, "width": 2.2, "depth": 11 },
+    { "kind": "square", "x": 1.1, "y": 8, "width": 5.4, "depth": 2.5 },
+    { "kind": "square", "x": 1.5, "y": 2.9, "width": 4.5, "depth": 1.8 },
+    { "kind": "road", "x": 4.2, "y": 3.9, "width": 1, "depth": 1.45 },
+    { "kind": "square", "x": 5.85, "y": 3.3, "width": 1.5, "depth": 1.55 },
+    { "kind": "road", "x": 4.25, "y": 4.15, "width": 4.2, "depth": 0.65 }
+  ],
+  "laneMarkings": [
+    { "x": 0.55, "y": 6.27, "width": 0.7, "depth": 0.06 },
+    { "x": 2.05, "y": 6.27, "width": 0.7, "depth": 0.06 },
+    { "x": 3.55, "y": 6.27, "width": 0.7, "depth": 0.06 },
+    { "x": 5.05, "y": 6.27, "width": 0.7, "depth": 0.06 },
+    { "x": 11.05, "y": 6.27, "width": 0.7, "depth": 0.06 },
+    { "x": 8.87, "y": 0.55, "width": 0.06, "depth": 0.7 },
+    { "x": 8.87, "y": 2.05, "width": 0.06, "depth": 0.7 },
+    { "x": 8.87, "y": 3.55, "width": 0.06, "depth": 0.7 },
+    { "x": 8.87, "y": 8.1, "width": 0.06, "depth": 0.7 },
+    { "x": 8.87, "y": 9.6, "width": 0.06, "depth": 0.7 }
+  ],
+  "entities": [
+    {
+      "kind": "building", "style": "bank", "id": "bank-01", "label": "Банк",
+      "x": 1.9, "y": 1.25, "width": 3.5, "depth": 2.25, "entrance": { "x": 3.9, "y": 3.5 }
+    },
+    {
+      "kind": "building", "style": "house", "id": "house-01", "label": "Северный дом",
+      "x": 10.65, "y": 1.05, "width": 1.75, "depth": 2.55, "entrance": { "x": 11.6, "y": 3.6 }
+    },
+    {
+      "kind": "building", "style": "house", "id": "house-02", "label": "Южный дом",
+      "x": 10.65, "y": 7.95, "width": 1.75, "depth": 2.15, "entrance": { "x": 11.55, "y": 10.1 }
+    },
+    {
+      "kind": "building", "style": "kiosk", "id": "fair-01", "label": "Ярмарочный киоск",
+      "x": 1.5, "y": 8.35, "width": 1.5, "depth": 1.2, "entrance": { "x": 2.25, "y": 9.55 }
+    },
+    {
+      "kind": "crossing", "id": "crossing-01", "label": "Перекрёсток",
+      "x": 8.9, "y": 6.3, "crosswalk": { "x": 6.6, "y": 5.3, "width": 0.85, "depth": 2 },
+      "sign": { "x": 7.14, "y": 7.66 }
+    },
+    { "kind": "tree", "id": "tree-01", "label": "Новогодняя ёлка", "x": 6.7, "y": 3.85 },
+    { "kind": "lamp", "id": "lamp-01", "label": "Фонарь", "x": 5.8, "y": 7.88, "lit": false }
+  ]
+}
