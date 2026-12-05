@@ -115,6 +115,7 @@ export function watchWorld(
           engineers: message.engineers, roadEvents: message.roadEvents, self: message.self,
           bank: message.bank ?? world.bank,
           supplyLocations: message.supplyLocations ?? world.supplyLocations,
+          locations: message.locations ?? world.locations,
         };
       } else {
         const entities = new Map(world.entities.map((entity) => [entity.id, entity]));

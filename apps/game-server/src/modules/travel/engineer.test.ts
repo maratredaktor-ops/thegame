@@ -5,6 +5,7 @@ import type { PlayerCommand } from "@sbs/contracts";
 import { loadEngineerPilot } from "../../content/engineer-trip";
 import { loadNavigationContent } from "../../content/navigation";
 import { loadQuarter } from "../../content/quarter";
+import { createEngineerTravel } from "./engineer";
 import { createInvitations } from "../access/invitations";
 import { createQuarter } from "../world/quarter";
 
@@ -142,4 +143,50 @@ test("invitations restore the logical session and revoke its old credential", as
   assert.equal(replacement.session.expiresAt, start + 8 * 60 * 60 * 1000);
   assert.equal(access.expire(replacement.session.expiresAt)[0].playerId, player);
   assert.equal(access.redeem(invitation.code, undefined, replacement.session.expiresAt), undefined);
+});
+
+test("delays stack and expire on the remaining path without restarting the current leg", async () => {
+  const quarter = await loadQuarter();
+  const navigation = await loadNavigationContent(quarter.size);
+  const pilot = await loadEngineerPilot(navigation);
+  pilot.events.push(
+    { id: "delay-one", effect: "delayed", edgeIds: ["edge-open"], reason: "Первая задержка", extraSeconds: 6, durationSeconds: 3 },
+    { id: "delay-two", effect: "delayed", edgeIds: ["edge-open"], reason: "Вторая задержка", extraSeconds: 4, durationSeconds: 10 },
+    { id: "block-current", effect: "blocked", edgeIds: ["edge-open"], reason: "Закрыто", durationSeconds: 3 },
+  );
+  const travel = createEngineerTravel(pilot, navigation.roads, new Set());
+  travel.activate(player);
+  assert.equal(travel.command(player, { type: "destination.select", destinationId: "branch-01", commandId: randomUUID() }, start), undefined);
+  const routeId = travel.view(player)!.travel.offer!.id;
+  assert.equal(travel.command(player, { type: "route.confirm", routeId, commandId: randomUUID() }, start), undefined);
+  const original = travel.view(player)!.travel;
+  const at = start + 3500;
+  const position = travel.position(player, at);
+  travel.activateEvent("delay-one", at);
+  const delayed = travel.view(player)!.travel;
+  assert.deepEqual(travel.position(player, at), position);
+  assert.equal(delayed.arrivesAt, original.arrivesAt! + 4500);
+  assert.equal(delayed.tripId, original.tripId);
+  assert.equal(delayed.offer, undefined);
+
+  travel.activateEvent("delay-two", at);
+  const stacked = travel.view(player)!.travel;
+  assert.equal(stacked.arrivesAt, original.arrivesAt! + 7500);
+  assert.equal(stacked.delay, "Первая задержка, Вторая задержка");
+
+  const expires = at + 3000;
+  const before = travel.position(player, expires);
+  travel.advance(expires);
+  const after = travel.view(player)!.travel;
+  assert.deepEqual(travel.position(player, expires), before);
+  assert.equal(after.arrivesAt, stacked.arrivesAt! - 3750);
+  assert.equal(after.delay, "Вторая задержка");
+  assert.deepEqual(after.route![0].geometry[0], { x: before!.x, y: before!.y });
+  assert.equal(after.tripId, original.tripId);
+
+  travel.activateEvent("block-current", expires + 100);
+  const blocked = travel.view(player)!.travel;
+  assert.equal(blocked.status, "waiting");
+  assert.equal(blocked.reason, "Закрыто");
+  assert.equal(blocked.arrivesAt, undefined);
 });

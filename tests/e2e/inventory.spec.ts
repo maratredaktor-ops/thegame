@@ -150,6 +150,8 @@ test("collect and deliver survive lost acknowledgements with one mutation and on
 
     await button(page, "Смартфон").click();
     await expect(count(page)).toHaveText("1");
+    await button(page, "Комплект расходников").click();
+    await expect(page.getByLabel("Выбранный предмет")).toHaveText("Комплект расходников");
     await button(page, "Построить маршрут к офису").click();
     await button(page, "Подтвердить выезд").click();
     await expect(page.getByLabel("Состояние поездки")).toHaveText("В пути");
@@ -159,6 +161,7 @@ test("collect and deliver survive lost acknowledgements with one mutation and on
     link!.serverSide.close();
     await expect.poll(() => snapshots.at(-1)?.self?.travel.tripId).toBe(officeTrip);
     expect(snapshots.at(-1)?.self?.cargo?.quantity).toBe(1);
+    expect(snapshots.at(-1)?.self?.selectedItem?.id).toBe("supply-kit");
 
     await button(second, "Офис").click();
     await expect(second.getByLabel("Количество комплектов")).toHaveText("0");

@@ -8,7 +8,7 @@ import type { NavigationContent, NavigationEdge } from "../../content/navigation
 import { findRoute } from "./route";
 
 type Pose = MapPoint & { heading: number };
-type Leg = { id: string; to: string; geometry: MapPoint[]; duration: number };
+type Leg = { id: string; to: string; geometry: MapPoint[]; baseDuration: number; remainingFraction: number; duration: number };
 type ScheduledLeg = { leg: Leg; section: TravelSection };
 type Offer = { id: string; legs: Leg[]; arrivesAt: number };
 type Travel = EngineerView["travel"];
@@ -29,7 +29,8 @@ interface Engineer {
 }
 
 function asLeg(edge: NavigationEdge): Leg {
-  return { ...edge, duration: edge.durationSeconds * 1000 };
+  const baseDuration = edge.durationSeconds * 1000;
+  return { id: edge.id, to: edge.to, geometry: edge.geometry, baseDuration, remainingFraction: 1, duration: baseDuration };
 }
 
 function schedule(legs: Leg[], start: number) {
@@ -67,32 +68,56 @@ export function createEngineerTravel(
   roads: NavigationContent["roads"],
   permanentClosures: ReadonlySet<string>,
   onArrival?: (arrival: EngineerArrival) => void,
+  closedGates: ReadonlySet<string> = new Set(),
 ) {
   const profiles = new Map(pilot.engineers.map((profile) => [profile.id, profile]));
   const engineers = new Map<string, Engineer>();
   const missionById = new Map(pilot.missions.map((mission) => [mission.id, mission]));
   const events = new Map<string, RoadEvent>();
-  const destinations = new Set([pilot.bank.id, pilot.supplies.warehouse.id, pilot.supplies.office.id]);
+  const destinations = new Set(pilot.locations.map(({ id }) => id));
+
+  function eventAffects(event: RoadEvent, edgeId: string) {
+    return event.edges.some(({ id }) => id === edgeId);
+  }
 
   function blockingReason(edgeId: string) {
+    if (closedGates.has(edgeId)) return "Шлагбаум закрыт";
     for (const event of events.values()) {
-      if (event.edges.some((edge) => edge.id === edgeId)) return event.reason;
+      if (event.effect === "blocked" && eventAffects(event, edgeId)) return event.reason;
     }
     return permanentClosures.has(edgeId) ? "Дорога перекрыта" : undefined;
   }
 
   function closedRoads() {
-    return new Set([...permanentClosures, ...[...events.values()].flatMap((event) => event.edges.map(({ id }) => id))]);
+    const blocked = new Set([...permanentClosures, ...closedGates]);
+    for (const event of events.values()) {
+      if (event.effect === "blocked") for (const edge of event.edges) blocked.add(edge.id);
+    }
+    return blocked;
+  }
+
+  function extraSeconds(edgeId: string) {
+    let extra = 0;
+    for (const event of events.values()) {
+      if (event.effect === "delayed" && eventAffects(event, edgeId)) extra += event.extraSeconds;
+    }
+    return extra;
+  }
+
+  function price(leg: Leg): Leg {
+    const duration = Math.max(1, Math.round((leg.baseDuration + extraSeconds(leg.id) * 1000) * leg.remainingFraction));
+    return duration === leg.duration ? leg : { ...leg, duration };
   }
 
   function findLegs(destinationId: string | undefined, from: string | undefined, first?: Leg) {
     if (first && blockingReason(first.id)) return undefined;
     const node = first?.to ?? from;
     if (node === undefined || !destinationId) return undefined;
-    const route = findRoute(roads, node, destinationId, closedRoads());
+    const route = findRoute(roads, node, destinationId, closedRoads(),
+      (edge) => edge.durationSeconds + extraSeconds(edge.id));
     if (!route) return undefined;
-    const legs = route.map(asLeg);
-    if (first) legs.unshift(first);
+    const legs = route.map((edge) => price(asLeg(edge)));
+    if (first) legs.unshift(price(first));
     return legs;
   }
 
@@ -105,14 +130,19 @@ export function createEngineerTravel(
     engineer.offer = route?.length ? propose(route, at) : undefined;
   }
 
-  function freeze(engineer: Engineer, current: ScheduledLeg, at: number, reason: string) {
+  function remainingLeg(engineer: Engineer, current: ScheduledLeg, at: number): Leg {
     const fraction = progress(current.section, at);
     engineer.pose = samplePolyline(current.section.geometry, fraction);
-    engineer.remaining = {
+    return {
       ...current.leg,
       duration: current.section.endsAt - at,
+      remainingFraction: current.leg.remainingFraction * (1 - fraction),
       geometry: remainingPath(current.section.geometry, fraction, { x: engineer.pose.x, y: engineer.pose.y }),
     };
+  }
+
+  function freeze(engineer: Engineer, current: ScheduledLeg, at: number, reason: string) {
+    engineer.remaining = remainingLeg(engineer, current, at);
     engineer.nodeId = undefined;
     engineer.schedule = undefined;
     engineer.reason = reason;
@@ -121,25 +151,34 @@ export function createEngineerTravel(
   }
 
   function refreshMoving(engineer: Engineer, at: number) {
-    const road = engineer.schedule!;
-    const current = road[0];
+    let [current, ...rest] = engineer.schedule!;
+    const underway = current.section.endsAt > at;
     const reasonNow = blockingReason(current.leg.id);
-    if (reasonNow) {
+    if (underway && reasonNow) {
       freeze(engineer, current, at, reasonNow);
       return true;
     }
 
-    const ahead = road.slice(1).find((segment) => blockingReason(segment.leg.id));
+    const tail = rest.map(({ leg }) => price(leg));
+    const currentChanged = underway && price(current.leg) !== current.leg;
+    const scheduleChanged = currentChanged || tail.some((leg, index) => leg !== rest[index].leg);
+    if (scheduleChanged) {
+      if (currentChanged) [current] = schedule([price(remainingLeg(engineer, current, at))], at);
+      rest = schedule(tail, current.section.endsAt);
+      engineer.schedule = [current, ...rest];
+    }
+
+    const ahead = rest.find((segment) => blockingReason(segment.leg.id));
     if (!ahead) {
-      const changed = engineer.reason !== undefined || engineer.offer !== undefined;
+      const changed = scheduleChanged || engineer.reason !== undefined || engineer.offer !== undefined;
       engineer.reason = undefined;
       engineer.offer = undefined;
       return changed;
     }
 
     engineer.reason = blockingReason(ahead.leg.id);
-    const tail = findLegs(engineer.destinationId, current.leg.to);
-    engineer.offer = tail ? propose(tail, current.section.endsAt) : undefined;
+    const detour = findLegs(engineer.destinationId, current.leg.to);
+    engineer.offer = detour ? propose(detour, current.section.endsAt) : undefined;
     return true;
   }
 
@@ -150,14 +189,17 @@ export function createEngineerTravel(
         case "moving":
           changed = refreshMoving(engineer, at) || changed;
           break;
-        case "ready":
-          if (engineer.offer?.legs.some((leg) => blockingReason(leg.id))) {
-            const route = findLegs(engineer.destinationId, engineer.nodeId);
+        case "ready": {
+          const previous = engineer.offer?.legs ?? [];
+          const route = findLegs(engineer.destinationId, engineer.nodeId);
+          if (!route?.length || route.length !== previous.length ||
+              route.some((leg, i) => leg.id !== previous[i].id || leg.duration !== previous[i].duration)) {
             engineer.offer = route?.length ? propose(route, at) : undefined;
             if (!engineer.offer) engineer.status = "idle";
             changed = true;
           }
           break;
+        }
         case "waiting":
           prepareWaiting(engineer, at);
           changed = true;
@@ -177,7 +219,7 @@ export function createEngineerTravel(
     engineer.remaining = undefined;
   }
 
-  function command(playerId: string, command: Exclude<PlayerCommand, { type: "action.request" | "inventory.collect" | "inventory.deliver" }>, at: number): string | undefined {
+  function command(playerId: string, command: Exclude<PlayerCommand, { type: "action.request" | "inventory.collect" | "inventory.deliver" | "location.action" | "item.select" }>, at: number): string | undefined {
     const engineer = engineers.get(playerId);
     if (!engineer?.visible) return "player_not_present";
 
@@ -191,7 +233,10 @@ export function createEngineerTravel(
         if (engineer.status === "moving" || engineer.status === "waiting") return "trip_in_progress";
         if (!destinations.has(command.destinationId)) return "destination_unavailable";
         const route = findLegs(command.destinationId, engineer.nodeId);
-        if (!route?.length) return "route_unavailable";
+        if (!route?.length) {
+          const gate = pilot.locations.find((location) => location.id === engineer.nodeId && location.kind === "parking");
+          return gate?.kind === "parking" && closedGates.has(gate.gateEdgeId) ? "gate_closed" : "route_unavailable";
+        }
         engineer.destinationId = command.destinationId;
         engineer.offer = propose(route, at);
         engineer.status = "ready";
@@ -227,19 +272,24 @@ export function createEngineerTravel(
   function view(engineer: Engineer): EngineerView {
     const { offer, schedule, status } = engineer;
     const mission = engineer.missionId ? missionById.get(engineer.missionId) : undefined;
+    const route = schedule?.map(({ section }) => section);
+    const delays = [...events.values()].filter((event) => event.effect === "delayed" &&
+      route?.some(({ edgeId }) => eventAffects(event, edgeId)));
     return {
       playerId: engineer.profile.id,
       missions: engineer.profile.missionIds.map((id) => {
         const { title } = missionById.get(id)!;
         return { id, title };
       }),
-      mission,
+      mission: mission && { ...mission, kit: mission.kit.map(({ label }) => label) },
+      tools: mission?.kit,
       travel: {
         status,
         tripId: engineer.tripId,
         destinationId: engineer.destinationId,
         arrivesAt: engineer.reason ? undefined : schedule?.at(-1)?.section.endsAt,
-        route: schedule?.map((segment) => segment.section),
+        route,
+        delay: delays.length ? delays.map(({ reason }) => reason).join(", ") : undefined,
         offer: offer && {
           id: offer.id, arrivesAt: offer.arrivesAt,
           geometry: offer.legs.flatMap((leg, index) => index ? leg.geometry.slice(1) : leg.geometry),
@@ -281,11 +331,13 @@ export function createEngineerTravel(
       const definition = pilot.events.find((event) => event.id === eventId);
       if (!definition) return "event_not_found";
       if (events.has(eventId)) return "event_active";
-      events.set(eventId, {
-        id: definition.id, reason: definition.reason, effect: "blocked",
+      const state = {
+        id: definition.id, reason: definition.reason,
         endsAt: at + definition.durationSeconds * 1000,
         edges: definition.edgeIds.map((id) => ({ id, geometry: roads.edges.get(id)!.geometry })),
-      });
+      };
+      events.set(eventId, definition.effect === "blocked" ? { ...state, effect: "blocked" }
+        : { ...state, effect: "delayed", extraSeconds: definition.extraSeconds });
       roadChanged(at);
     },
 

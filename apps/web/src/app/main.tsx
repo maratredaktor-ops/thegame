@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import type { CommunicationsState, EquipmentFeedback, MobileEntity, PlayerCommandResult } from "@sbs/contracts";
+import type { CommunicationsState, EquipmentFeedback, Location, MobileEntity, PlayerCommandResult } from "@sbs/contracts";
 import { Communications, communicationErrors } from "../features/communications/Communications";
-import { BankBranch } from "../features/locations/BankBranch";
+import { atmStatusText, BankBranch } from "../features/locations/BankBranch";
 import { SupplyRoom } from "../features/locations/SupplyRoom";
+import { gateStatusText, VehicleLocation } from "../features/locations/VehicleLocation";
 import { QuarterMap } from "../features/map/QuarterMap";
 import { EngineerPhone, TripStatus } from "../features/phone/EngineerPhone";
 import { checkSession, startSession, watchWorld } from "../transport/world";
@@ -101,7 +102,7 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [synced, setQuarter] = useState<SyncedQuarter>();
   const [connection, setConnection] = useState<Connection>("connecting");
   const [selectedId, setSelectedId] = useState("lamp-01");
-  const [panel, setPanel] = useState<"objects" | "phone" | "branch" | "supply">("objects");
+  const [panel, setPanel] = useState<"objects" | "phone" | "location">("objects");
   const [commandError, setCommandError] = useState("");
   const [equipmentFeedback, setEquipmentFeedback] = useState<EquipmentFeedback>();
   const [inventoryFeedback, setInventoryFeedback] = useState<PlayerCommandResult["inventoryFeedback"]>();
@@ -129,13 +130,17 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
   const self = quarter?.self;
   const selected = quarter?.entities.find((entity) => entity.id === selectedId);
   const chosenEngineer = quarter?.engineers.find((engineer) => engineer.id === selectedId);
-  const selectedSupply = quarter?.supplyLocations?.find(({ mapEntityId }) => mapEntityId === selectedId);
-  const supplyAt = self?.travel.status === "arrived"
-    ? quarter?.supplyLocations?.find(({ id }) => id === self.travel.destinationId) : undefined;
+  const locations: Location[] = quarter?.locations ?? [
+    ...(quarter?.bank ? [{ ...quarter.bank, kind: "bank" as const }] : []),
+    ...quarter?.supplyLocations ?? [],
+  ];
+  const selectedLocation = locations.find(({ mapEntityId }) => mapEntityId === selectedId);
+  const here = self?.travel.status === "arrived"
+    ? locations.find(({ id }) => id === self.travel.destinationId) : undefined;
   const connected = connection === "online";
 
   const hasComms = !!comms;
-  const inside = panel === "branch" && !!self?.atm;
+  const inside = panel === "location" && here?.kind === "bank" && !!self?.atm;
   useEffect(() => {
     if (connected && hasComms) controls.current?.communicate({ type: "voice.location", inside });
   }, [inside, connected, hasComms]);
@@ -180,14 +185,16 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
           </section>
           <aside className="object-panel" aria-label={panel === "objects" ? "Объекты квартала" : "Инженер"}>
             {panel === "phone" && self ? (
-              <EngineerPhone snapshot={quarter} self={self} serverTimeOffset={synced.serverTimeOffset}
-                connected={connected} onCommand={send} onOpenBranch={() => setPanel("branch")}
-                supplyAt={supplyAt} onOpenSupply={() => setPanel("supply")} />
-            ) : panel === "branch" && self?.atm && quarter.bank ? (
-              <BankBranch bank={quarter.bank} atm={self.atm} connected={connected} feedback={equipmentFeedback}
+              <EngineerPhone locations={locations} self={self} serverTimeOffset={synced.serverTimeOffset}
+                connected={connected} onCommand={send} here={here} onOpenLocation={() => setPanel("location")} />
+            ) : panel === "location" && here?.kind === "bank" && self?.atm ? (
+              <BankBranch bank={here} atm={self.atm} connected={connected} feedback={equipmentFeedback}
                 onCommand={send} onClose={() => setPanel("objects")} />
-            ) : panel === "supply" && supplyAt && self?.cargo ? (
-              <SupplyRoom location={supplyAt} cargo={self.cargo} connected={connected} feedback={inventoryFeedback}
+            ) : panel === "location" && (here?.kind === "warehouse" || here?.kind === "office") && self?.cargo ? (
+              <SupplyRoom location={here} cargo={self.cargo} connected={connected} feedback={inventoryFeedback}
+                onCommand={send} onClose={() => setPanel("objects")} />
+            ) : panel === "location" && (here?.kind === "parking" || here?.kind === "fuel" || here?.kind === "wash") && self?.vehicle ? (
+              <VehicleLocation location={here} vehicle={self.vehicle} connected={connected}
                 onCommand={send} onClose={() => setPanel("objects")} />
             ) : (
               <>
@@ -204,7 +211,7 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
                 {quarter.roadEvents.map((event) => (
                   <section key={event.id} className="selection" aria-label="Дорожное событие">
                     <h3>{event.reason}</h3>
-                    <span>Проезд закрыт</span>
+                    <span>{event.effect === "blocked" ? "Проезд закрыт" : "Проезд замедлен"}</span>
                     <span className="entity-id">{event.edges.map(({ id }) => id).join(", ")}</span>
                   </section>
                 ))}
@@ -212,11 +219,17 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
                   <section className="selection" aria-label="Выбранный объект">
                     <h3>{selected.label}</h3>
                     <span className="entity-id">{selected.id}</span>
-                    {selectedSupply && (
+                    {(selectedLocation?.kind === "warehouse" || selectedLocation?.kind === "office") && (
                       <p>
-                        {selectedSupply.kind === "warehouse" ? "Комплектов на складе" : "Комплектов принято в офисе"}{" "}
-                        <output aria-label="Количество комплектов">{selectedSupply.quantity}</output>
+                        {selectedLocation.kind === "warehouse" ? "Комплектов на складе" : "Комплектов принято в офисе"}{" "}
+                        <output aria-label="Количество комплектов">{selectedLocation.quantity}</output>
                       </p>
+                    )}
+                    {selectedLocation?.kind === "bank" && (
+                      <output aria-label="Статус выбранного банкомата">{atmStatusText(selectedLocation.atmStatus)}</output>
+                    )}
+                    {selectedLocation?.kind === "parking" && (
+                      <output aria-label="Состояние шлагбаума">{gateStatusText(selectedLocation.gateOpen)}</output>
                     )}
                     {selected.kind === "lamp" && (
                       <output className={selected.lit ? "lamp lit" : "lamp"} aria-label="Состояние фонаря">
@@ -258,7 +271,10 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
 }
 
 const commandErrorText: Record<string, string> = {
-  arrival_required: "Сначала прибудьте в отделение.",
+  arrival_required: "Сначала прибудьте к месту действия.",
+  gate_closed: "Поднимите шлагбаум, чтобы выехать с парковки.",
+  location_action_unavailable: "Действие недоступно в этой локации.",
+  item_unavailable: "Этого предмета у вас нет.",
   supply_action_unavailable: "Операция с этим предметом здесь недоступна.",
   supply_arrival_required: "Сначала прибудьте к месту выдачи или сдачи.",
   stock_empty: "На складе больше нет комплектов.",
@@ -274,7 +290,7 @@ const commandErrorText: Record<string, string> = {
   player_not_present: "Сессия инженера завершилась.",
   mission_unavailable: "Эта миссия недоступна.",
   destination_unavailable: "Неизвестный пункт назначения.",
-  route_unavailable: "Проезда к отделению сейчас нет.",
+  route_unavailable: "Проезда к выбранной локации сейчас нет.",
   trip_in_progress: "Сначала завершите текущую поездку.",
   trip_not_ready: "Сначала постройте маршрут.",
   route_offer_expired: "Предложение изменилось. Выберите актуальный маршрут.",

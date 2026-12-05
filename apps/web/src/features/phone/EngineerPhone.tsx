@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { EngineerView, SupplyLocation, WorldSnapshot } from "@sbs/contracts";
+import type { EngineerView, Location } from "@sbs/contracts";
 import type { PlayerAction } from "../../transport/world";
 
 type Travel = EngineerView["travel"];
@@ -31,6 +31,7 @@ export function TripStatus({ travel, serverTimeOffset }: { travel: Travel; serve
   return (
     <div className="engineer-status">
       <output aria-label="Состояние поездки">{tripStatus[travel.status]}</output>
+      {travel.delay && <span className="road-reason" aria-label="Причина замедления">{travel.delay}</span>}
       {eta !== undefined && (
         <output aria-label="Осталось до прибытия">
           {etaText(Math.max(0, Math.ceil((eta - now - serverTimeOffset) / 1000)))}
@@ -40,25 +41,42 @@ export function TripStatus({ travel, serverTimeOffset }: { travel: Travel; serve
   );
 }
 
+const destinationLabels: Record<Location["kind"], string> = {
+  bank: "к банку",
+  warehouse: "к складу",
+  office: "к офису",
+  parking: "к парковке",
+  fuel: "к АЗС",
+  wash: "к автомойке",
+};
+
+const entranceLabels: Record<Location["kind"], string> = {
+  bank: "Открыть отделение",
+  warehouse: "Открыть склад",
+  office: "Открыть офис",
+  parking: "Открыть парковку",
+  fuel: "Открыть АЗС",
+  wash: "Открыть автомойку",
+};
+
 interface PhoneProps {
-  snapshot: WorldSnapshot;
+  locations: Location[];
   self: EngineerView;
   serverTimeOffset: number;
   connected: boolean;
   onCommand: (command: PlayerAction) => void;
-  onOpenBranch: () => void;
-  supplyAt?: SupplyLocation;
-  onOpenSupply: () => void;
+  onOpenLocation: () => void;
+  here?: Location;
 }
 
 export function EngineerPhone({
-  snapshot, self, serverTimeOffset, connected, onCommand, onOpenBranch, supplyAt, onOpenSupply,
+  locations, self, serverTimeOffset, connected, onCommand, onOpenLocation, here,
 }: PhoneProps) {
-  const { travel, mission } = self;
-  const bank = snapshot.bank;
+  const { travel, mission, cargo, vehicle, tools, selectedItem } = self;
+  const bank = locations.find((location) => location.kind === "bank");
   const offer = travel.offer;
   const canChooseDestination = travel.status !== "moving" && travel.status !== "waiting";
-  const nextSupplyLocations = snapshot.supplyLocations?.filter((location) => location.id !== supplyAt?.id) ?? [];
+  const items = [...tools ?? [], ...(cargo?.quantity ? [cargo] : [])];
 
   return (
     <section className="phone" aria-label="Смартфон инженера">
@@ -76,15 +94,28 @@ export function EngineerPhone({
           <div className="mission-card" aria-label="Карточка миссии">
             <p>{bank?.address}</p>
             <p>{mission.symptom}</p>
-            <h4>Комплект</h4>
-            <ul>{mission.kit.map((item) => <li key={item}>{item}</li>)}</ul>
+            {!tools && <ul>{mission.kit.map((item) => <li key={item}>{item}</li>)}</ul>}
           </div>
         )}
       </section>
-      {self.cargo && (
+      {(cargo || items.length > 0) && (
         <section className="phone-section">
           <h3>Предметы</h3>
-          <p>{self.cargo.label} <output aria-label="Комплектов с собой">{self.cargo.quantity}</output></p>
+          {cargo && <p>{cargo.label} <output aria-label="Комплектов с собой">{cargo.quantity}</output></p>}
+          {items.map(({ id, label }) => (
+            <button key={id} type="button" className="phone-button" aria-pressed={selectedItem?.id === id}
+              disabled={!connected} onClick={() => onCommand({ type: "item.select", itemId: id })}>
+              {label}
+            </button>
+          ))}
+          {items.length > 0 && <output aria-label="Выбранный предмет">{selectedItem?.label ?? "Не выбран"}</output>}
+        </section>
+      )}
+      {vehicle && (
+        <section className="phone-section">
+          <h3>Фургон</h3>
+          <p>Топливо <output aria-label="Топливо">{vehicle.fuel}%</output></p>
+          <output aria-label="Чистота фургона">{vehicle.dirty ? "Грязный" : "Чистый"}</output>
         </section>
       )}
       <section className="phone-section">
@@ -92,16 +123,12 @@ export function EngineerPhone({
         <TripStatus travel={travel} serverTimeOffset={serverTimeOffset} />
         {travel.reason && <p className="road-reason" role="status">{travel.reason}</p>}
         {travel.status === "waiting" && !offer && <p>Проезда пока нет.</p>}
-        {canChooseDestination && bank && !self.atm && (
-          <button type="button" className="phone-button" disabled={!connected}
-            onClick={() => onCommand({ type: "destination.select", destinationId: bank.id })}>
-            Построить маршрут к банку
-          </button>
-        )}
-        {canChooseDestination && nextSupplyLocations.map((location) => (
+        {canChooseDestination && locations.filter(({ id }) => id !== here?.id).map((location) => (
           <button key={location.id} type="button" className="phone-button" disabled={!connected}
             onClick={() => onCommand({ type: "destination.select", destinationId: location.id })}>
-            {location.kind === "warehouse" ? "Построить маршрут к складу" : "Построить маршрут к офису"}
+            {location.kind === "bank" && location.id !== bank?.id
+              ? "Построить маршрут: " + location.label
+              : "Построить маршрут " + destinationLabels[location.kind]}
           </button>
         ))}
         {offer && (
@@ -118,12 +145,10 @@ export function EngineerPhone({
             </button>
           </>
         )}
-        <button type="button" className="phone-button" disabled={!self.atm} onClick={onOpenBranch}>
-          Открыть отделение
-        </button>
-        {supplyAt && (
-          <button type="button" className="phone-button" onClick={onOpenSupply}>
-            {supplyAt.kind === "warehouse" ? "Открыть склад" : "Открыть офис"}
+        {(here || bank) && (
+          <button type="button" className="phone-button" disabled={!here || (here.kind === "bank" && !self.atm)}
+            onClick={onOpenLocation}>
+            {entranceLabels[here?.kind ?? "bank"]}
           </button>
         )}
       </section>

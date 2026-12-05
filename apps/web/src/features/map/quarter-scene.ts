@@ -167,7 +167,7 @@ function vanBody(graphics: Graphics, van: Van | EngineerMarker) {
   return new Phaser.Geom.Rectangle(anchor.x - 39, anchor.y - 40, 78, 60);
 }
 
-function roadBarrier(graphics: Graphics, barrier: RoadBarrier) {
+function roadBarrier(graphics: Graphics, barrier: Pick<RoadBarrier, "x" | "y" | "heading">, open = false) {
   const left = orientedPoint(barrier, 0, -0.57);
   const right = orientedPoint(barrier, 0, 0.57);
   const leftTop = { ...left, y: left.y - 17 };
@@ -175,6 +175,11 @@ function roadBarrier(graphics: Graphics, barrier: RoadBarrier) {
   graphics.lineStyle(4, 0x334a60)
     .lineBetween(left.x, left.y, leftTop.x, leftTop.y)
     .lineBetween(right.x, right.y, rightTop.x, rightTop.y);
+  if (open) {
+    graphics.lineStyle(8, 0xffe6be).lineBetween(leftTop.x, leftTop.y, leftTop.x, leftTop.y - 36);
+    graphics.lineStyle(8, 0xb55042).lineBetween(leftTop.x, leftTop.y - 14, leftTop.x, leftTop.y - 22);
+    return new Phaser.Geom.Rectangle(leftTop.x - 8, leftTop.y - 41, 16, 63);
+  }
   graphics.lineStyle(10, 0xffe6be).lineBetween(leftTop.x, leftTop.y, rightTop.x, rightTop.y);
   for (const stripe of [-0.4, -0.1, 0.2]) {
     const start = orientedPoint(barrier, 0, stripe, 17);
@@ -337,9 +342,18 @@ export class QuarterScene extends Phaser.Scene {
         .strokePoints(route.offer.geometry.map((point) => project(point.x, point.y)), false);
     }
 
-    for (const edge of [...closedEdges, ...roadEvents.flatMap((event) => event.edges)]) {
+    for (const edge of closedEdges) {
       graphics.lineStyle(17, 0xd86958, 0.65)
         .strokePoints(edge.geometry.map((point) => project(point.x, point.y)), false);
+    }
+    const orderedEvents = [...roadEvents.filter(({ effect }) => effect === "delayed"),
+      ...roadEvents.filter(({ effect }) => effect === "blocked")];
+    for (const event of orderedEvents) {
+      const delayed = event.effect === "delayed";
+      for (const edge of event.edges) {
+        graphics.lineStyle(delayed ? 9 : 17, delayed ? 0xedb34f : 0xd86958, 0.65)
+          .strokePoints(edge.geometry.map((point) => project(point.x, point.y)), false);
+      }
     }
   }
 
@@ -382,6 +396,10 @@ export class QuarterScene extends Phaser.Scene {
     if (entity.kind === "building") return building(graphics, entity);
     if (entity.kind === "van" || entity.kind === "engineer") return vanBody(graphics, entity);
     if (entity.kind === "barrier") return roadBarrier(graphics, entity);
+    if (entity.kind === "gate") {
+      const parking = this.quarter.locations?.find((location) => location.mapEntityId === entity.id);
+      return roadBarrier(graphics, entity, parking?.kind === "parking" && parking.gateOpen);
+    }
     if (entity.kind === "crossing") {
       const sign = project(entity.sign.x, entity.sign.y);
       crossing(graphics, entity);

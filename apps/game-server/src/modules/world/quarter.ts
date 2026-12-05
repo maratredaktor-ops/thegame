@@ -1,6 +1,6 @@
 import { samplePolyline } from "@sbs/contracts";
 import type {
-  ActivateRoadEvent, ClosedEdge, CommandResult, CreateEntity, EngineerView, EntityCommand,
+  ActivateRoadEvent, ClosedEdge, CommandResult, CreateEntity, EngineerView, EntityCommand, Location,
   MobileEntity, PedestrianSignal, PlayerCommand, PlayerCommandResult,
   Quarter, RoadBarrier, TravelSection, Van, WorldChange, WorldSnapshot,
 } from "@sbs/contracts";
@@ -10,6 +10,7 @@ import type {
 import type { EngineerPilot, ResetEquipment } from "../../content/engineer-trip";
 import { createSupplies } from "../inventory/supplies";
 import { createAtm } from "../locations/atm";
+import { createVehicleServices } from "../locations/vehicle";
 import { createEngineerTravel } from "../travel/engineer";
 import type { EngineerArrival } from "../travel/engineer";
 import { findRoute } from "../travel/route";
@@ -60,17 +61,51 @@ export function createQuarter(
   const signals = new Map<string, PedestrianSignal>();
   const blocked = new Set<string>();
   const closedEdges = new Map<string, ClosedEdge>();
-  const engineers = pilot && createEngineerTravel(pilot, roads, blocked, onEngineerArrival);
-
+  const vehicles = pilot && createVehicleServices(pilot);
+  const engineers = pilot && createEngineerTravel(pilot, roads, blocked, onEngineerArrival, vehicles?.closedGates);
   const supplies = pilot && engineers && createSupplies(pilot, engineers.isAt);
-  const atm = pilot && engineers && createAtm(pilot, engineers.isAt);
+  const banks = pilot?.locations.filter((location) => location.kind === "bank") ?? [];
+  const spares = new Map(pilot?.engineers.map((engineer) => [engineer.id, engineer.spareLinkModules]));
+  const atms = new Map(banks.map((bank) => [bank.atm.id, createAtm(bank, engineers!.isAt, spares)]));
+  const selectedItems = new Map<string, string>();
 
-  function publicBank() {
-    return pilot && atm && { ...pilot.bank, atmStatus: atm.status() };
+  function locationState() {
+    if (!pilot) return {};
+    const supplyLocations = supplies!.locations();
+    const publicBanks = banks.map(({ atm, ...bank }) => ({ ...bank, atmStatus: atms.get(atm.id)!.status() }));
+    const locations: Location[] = [...publicBanks, ...supplyLocations];
+    for (const location of pilot.locations) {
+      if (location.kind === "parking") {
+        const { gateEdgeId, ...parking } = location;
+        locations.push({ ...parking, gateOpen: !vehicles!.closedGates.has(gateEdgeId) });
+      } else if (location.kind === "fuel" || location.kind === "wash") {
+        locations.push(location);
+      }
+    }
+    const { kind: _kind, ...bank } = publicBanks[0];
+    return { bank, supplyLocations, locations };
+  }
+
+  function availableItems(view: EngineerView) {
+    const cargo = supplies?.view(view.playerId);
+    return [...view.tools ?? [], ...(cargo?.quantity ? [{ id: cargo.id, label: cargo.label }] : [])];
+  }
+
+  function selectItem(playerId: string, id: string) {
+    const view = engineers?.view(playerId);
+    if (!view || !availableItems(view).some((item) => item.id === id)) return { error: "item_unavailable" };
+    const changed = selectedItems.get(playerId) !== id;
+    selectedItems.set(playerId, id);
+    return { changed };
   }
 
   function playerDetails(view: EngineerView): EngineerView {
-    return { ...view, atm: atm?.panel(view.playerId), cargo: supplies?.view(view.playerId) };
+    const { playerId, travel } = view;
+    const bank = banks.find(({ id }) => id === travel.destinationId);
+    return {
+      ...view, atm: bank && atms.get(bank.atm.id)?.panel(playerId), cargo: supplies?.view(playerId),
+      vehicle: vehicles?.view(playerId), selectedItem: availableItems(view).find(({ id }) => id === selectedItems.get(playerId)),
+    };
   }
 
   function publishEngineers(): EngineerUpdate {
@@ -81,7 +116,7 @@ export function createQuarter(
     }
     return {
       type: "engineersChanged", worldId: content.worldId, revision: ++revision,
-      engineers: markers, roadEvents, bank: publicBank(), supplyLocations: supplies?.locations(), privateViews,
+      engineers: markers, roadEvents, ...locationState(), privateViews,
     };
   }
 
@@ -253,7 +288,8 @@ export function createQuarter(
   }
 
   function resetEquipment(command: ResetEquipment): WorldUpdate | Rejection {
-    if (!atm || atm.id !== command.equipmentId) return rejected(404, "equipment_not_found");
+    const atm = atms.get(command.equipmentId);
+    if (!atm) return rejected(404, "equipment_not_found");
     atm.reset(command.faultId);
     return publishEngineers();
   }
@@ -264,13 +300,14 @@ export function createQuarter(
       return {
         ...content, type: "snapshot", entities: [...entities.values()],
         closedEdges: [...closedEdges.values()], revision, serverTime: now,
-        engineers: [], roadEvents: [], ...engineers?.publicState(), bank: publicBank(),
-        supplyLocations: supplies?.locations(), self: view && playerDetails(view),
+        engineers: [], roadEvents: [], ...engineers?.publicState(), ...locationState(),
+        self: view && playerDetails(view),
       };
     },
 
     communicationsPosition(playerId: string, now: number, inside: boolean) {
-      if (inside && pilot && engineers?.isAt(playerId, pilot.bank.id)) return { location: pilot.bank.label };
+      const bank = inside && banks.find(({ id }) => engineers?.isAt(playerId, id));
+      if (bank) return { location: bank.label };
       const pose = engineers?.position(playerId, now);
       return pose ? { pose } : undefined;
     },
@@ -290,12 +327,17 @@ export function createQuarter(
     executePlayer(playerId: string, command: PlayerCommand, at: number) {
       if (!engineers) throw new Error("Сценарий инженера не загружен");
       const result = command.type === "action.request"
-        ? atm!.execute(playerId, command)
+        ? (atms.get(command.equipmentId)?.execute(playerId, command) ?? { error: "equipment_not_found" })
+        : command.type === "location.action" ? vehicles!.execute(playerId, command, engineers.isAt)
+        : command.type === "item.select" ? selectItem(playerId, command.itemId)
         : { error: command.type === "inventory.collect" || command.type === "inventory.deliver"
           ? supplies!.execute(playerId, command)
           : engineers.command(playerId, command, at) };
       const error = "error" in result ? result.error : undefined;
       const changed = "changed" in result ? result.changed : !error;
+      if (changed && command.type === "location.action" && command.action === "openGate") engineers.roadChanged(at);
+      if (changed && command.type === "inventory.deliver" && selectedItems.get(playerId) === command.itemId &&
+          !supplies!.view(playerId).quantity) selectedItems.delete(playerId);
       const change = changed ? publishEngineers() : undefined;
       const reply: PlayerCommandResult = {
         type: "commandResult", commandId: command.commandId, revision, ok: error === undefined, error,

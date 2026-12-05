@@ -33,9 +33,10 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
   const quarter = await loadQuarter();
   const navigation = await loadNavigationContent(quarter.size);
   const pilot = await loadEngineerPilot(navigation);
-  const locations = [pilot.bank, pilot.supplies.warehouse, pilot.supplies.office];
+  const { locations } = pilot;
+  const equipmentIds = new Set(locations.flatMap((location) => location.kind === "bank" ? [location.atm.id] : []));
   if (locations.some((location) =>
-    !quarter.entities.some((entity) => entity.id === location.mapEntityId && entity.kind === "building"))) {
+    !quarter.entities.some((entity) => entity.id === location.mapEntityId && entity.kind === (location.kind === "parking" ? "gate" : "building")))) {
     throw new Error("Локация отсутствует на карте");
   }
   const invites = createInvitations(pilot.engineers);
@@ -209,9 +210,11 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
     const equipment = command.type === "action.request";
     const inventory = command.type === "inventory.collect" || command.type === "inventory.deliver";
     const attempt = equipment ? {
-      action: command.action, objectId: command.equipmentId === pilot.atm.id ? pilot.atm.id : undefined,
+      action: command.action, objectId: equipmentIds.has(command.equipmentId) ? command.equipmentId : undefined,
     } : inventory ? {
       action: command.type, objectId: locations.find(({ id }) => id === command.locationId)?.id,
+    } : command.type === "location.action" ? {
+      action: command.action, objectId: locations.find(({ id }) => id === command.locationId)?.id,
     } : undefined;
     if (attempt) journal.record({ ...context, ...attempt, type: "action.attempted", result: "received" });
 

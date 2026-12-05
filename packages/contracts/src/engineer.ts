@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { cargoSchema, inventoryCollectSchema, inventoryDeliverSchema } from "./inventory";
-import { atmPanelSchema, atmStatusSchema, equipmentActionSchema, equipmentFeedbackSchema } from "./equipment";
+import { cargoSchema, inventoryCollectSchema, inventoryDeliverSchema, inventoryItemSchema } from "./inventory";
+import { atmPanelSchema, equipmentActionSchema, equipmentFeedbackSchema } from "./equipment";
+
+import { itemSelectSchema, locationActionSchema, vehicleStatusSchema } from "./locations";
 
 export const pilotId = z.string().min(1).max(100);
 export const mapPointSchema = z.object({ x: z.number().nonnegative(), y: z.number().nonnegative() });
@@ -33,6 +35,8 @@ export const playerCommandSchema = z.discriminatedUnion("type", [
   equipmentActionSchema,
   inventoryCollectSchema,
   inventoryDeliverSchema,
+  locationActionSchema,
+  itemSelectSchema,
 ]);
 
 export const playerCommandResultSchema = z.object({
@@ -62,14 +66,6 @@ export const engineerMarkerSchema = mapPointSchema.extend({
   travel: publicTravelSchema,
 });
 
-export const bankBranchSchema = z.object({
-  id: pilotId,
-  mapEntityId: pilotId,
-  label: z.string().min(1),
-  address: z.string().min(1),
-  atmStatus: atmStatusSchema,
-});
-
 export const missionDetailSchema = z.object({
   id: pilotId,
   title: z.string().min(1),
@@ -77,13 +73,17 @@ export const missionDetailSchema = z.object({
   kit: z.array(z.string().min(1)),
 });
 
-export const roadEventSchema = z.object({
+const roadEventBase = z.object({
   id: pilotId,
   reason: z.string().min(1),
-  effect: z.literal("blocked"),
   endsAt: z.number().int(),
   edges: z.array(z.object({ id: pilotId, geometry: z.array(mapPointSchema).min(2) })).min(1),
 });
+
+export const roadEventSchema = z.discriminatedUnion("effect", [
+  roadEventBase.extend({ effect: z.literal("blocked") }),
+  roadEventBase.extend({ effect: z.literal("delayed"), extraSeconds: z.number().int().positive() }),
+]);
 
 export const routeOfferSchema = z.object({
   id: pilotId,
@@ -95,6 +95,9 @@ export const engineerViewSchema = z.object({
   playerId: pilotId,
   atm: atmPanelSchema.optional(),
   cargo: cargoSchema.optional(),
+  vehicle: vehicleStatusSchema.optional(),
+  tools: z.array(inventoryItemSchema).optional(),
+  selectedItem: inventoryItemSchema.optional(),
   missions: z.array(missionDetailSchema.pick({ id: true, title: true })),
   mission: missionDetailSchema.optional(),
   travel: z.object({
@@ -105,6 +108,7 @@ export const engineerViewSchema = z.object({
     route: z.array(sectionSchema).optional(),
     offer: routeOfferSchema.optional(),
     reason: z.string().optional(),
+    delay: z.string().optional(),
   }),
 });
 

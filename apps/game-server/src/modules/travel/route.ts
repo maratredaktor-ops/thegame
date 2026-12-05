@@ -5,6 +5,7 @@ export function findRoute<Edge extends NavigationEdge>(
   from: string,
   to: string,
   blocked: ReadonlySet<string>,
+  edgeCost = (edge: Edge) => edge.durationSeconds,
 ): Edge[] | undefined {
   const unvisited = new Set(nodes.keys());
   const cost = new Map([[from, 0]]);
@@ -35,7 +36,7 @@ export function findRoute<Edge extends NavigationEdge>(
     unvisited.delete(next);
     for (const edge of outgoing.get(next) ?? []) {
       if (blocked.has(edge.id) || !unvisited.has(edge.to)) continue;
-      const duration = shortest + edge.durationSeconds;
+      const duration = shortest + edgeCost(edge);
       if (duration < (cost.get(edge.to) ?? Infinity)) {
         cost.set(edge.to, duration);
         previous.set(edge.to, edge);

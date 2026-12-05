@@ -1,12 +1,14 @@
 import { z } from "zod";
+import { bankBranchSchema, locationSchema } from "./locations";
 import { supplyLocationViewSchema } from "./inventory";
 import {
-  bankBranchSchema, engineerMarkerSchema, engineerViewSchema, mapPointSchema, pilotId,
+  engineerMarkerSchema, engineerViewSchema, mapPointSchema, pilotId,
   roadEventCommandSchema, roadEventSchema, sectionSchema,
 } from "./engineer";
 
 export * from "./engineer";
 export * from "./equipment";
+export * from "./locations";
 
 export { samplePolyline } from "./geometry";
 export type { MapPoint } from "./geometry";
@@ -86,6 +88,7 @@ export const worldEntitySchema = z.discriminatedUnion("kind", [
   pedestrianSchema,
   pedestrianSignalSchema,
   barrierSchema,
+  placedEntity.extend({ kind: z.literal("gate"), heading: z.number() }),
 ]);
 
 export const quarterSchema = z.object({
@@ -144,6 +147,7 @@ export const worldSnapshotSchema = quarterSchema.extend({
   roadEvents: z.array(roadEventSchema).default([]),
   bank: bankBranchSchema.optional(),
   supplyLocations: z.array(supplyLocationViewSchema).optional(),
+  locations: z.array(locationSchema).optional(),
   self: engineerViewSchema.optional(),
 });
 
@@ -165,6 +169,7 @@ const engineersChangedSchema = change.extend({
   roadEvents: z.array(roadEventSchema),
   bank: bankBranchSchema.optional(),
   supplyLocations: z.array(supplyLocationViewSchema).optional(),
+  locations: z.array(locationSchema).optional(),
   self: engineerViewSchema.optional(),
 });
 

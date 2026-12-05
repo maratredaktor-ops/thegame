@@ -2,7 +2,9 @@ import type { InventoryCommand, SupplyLocation } from "@sbs/contracts";
 import type { EngineerPilot } from "../../content/engineer-trip";
 
 export function createSupplies(pilot: EngineerPilot, isAt: (playerId: string, locationId: string) => boolean | undefined) {
-  const { item, warehouse, office, initialStock } = pilot.supplies;
+  const { item, initialStock } = pilot.supplies;
+  const warehouse = pilot.locations.find(({ kind }) => kind === "warehouse")!;
+  const office = pilot.locations.find(({ kind }) => kind === "office")!;
   const cargo = new Map<string, number>();
   let stock = initialStock;
   let received = 0;

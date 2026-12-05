@@ -1,12 +1,13 @@
 import type { AtmPanel, AtmStatus, EquipmentAction, EquipmentFeedback } from "@sbs/contracts";
-import type { AtmFault, EngineerPilot } from "../../content/engineer-trip";
+import type { AtmFault, BankDefinition } from "../../content/engineer-trip";
 
 type Stage = "fault" | "readyForTest" | "working";
 type Result = { error: string } | { equipmentFeedback: EquipmentFeedback; changed: boolean };
 
-export function createAtm(pilot: EngineerPilot, isAt: (playerId: string, branchId: string) => boolean | undefined) {
-  const { atm } = pilot;
-  const spares = new Map(pilot.engineers.map((engineer) => [engineer.id, engineer.spareLinkModules]));
+export function createAtm(
+  bank: BankDefinition, isAt: (playerId: string, branchId: string) => boolean | undefined, spares: Map<string, number>,
+) {
+  const { atm } = bank;
   let fault = atm.initialFault;
   let stage: Stage = "fault";
   let version = 0;
@@ -29,7 +30,7 @@ export function createAtm(pilot: EngineerPilot, isAt: (playerId: string, branchI
     },
 
     panel(playerId: string): AtmPanel | undefined {
-      if (!isAt(playerId, atm.branchId)) return;
+      if (!isAt(playerId, bank.id)) return;
       return { id: atm.id, version, symptom: atm.symptom, spareModules: spares.get(playerId) ?? 0 };
     },
 
@@ -40,7 +41,7 @@ export function createAtm(pilot: EngineerPilot, isAt: (playerId: string, branchI
     },
 
     execute(playerId: string, command: EquipmentAction): Result {
-      if (!isAt(playerId, atm.branchId)) return { error: "arrival_required" };
+      if (!isAt(playerId, bank.id)) return { error: "arrival_required" };
       if (command.equipmentId !== atm.id) return { error: "equipment_not_found" };
       const powerOff = stage === "fault" && fault === "fault-power-off";
       const linkDown = stage === "fault" && fault === "fault-link-module";
