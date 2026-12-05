@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import cookie from "@fastify/cookie";
 import websocket from "@fastify/websocket";
 import {
-  communicationCommandSchema, communicationsSubscribeSchema, reportsPath, voiceGrantPath, voiceGrantRequestSchema,
+  communicationCommandSchema, communicationsSubscribeSchema, journalPath, journalQuerySchema, reportsPath, voiceGrantPath, voiceGrantRequestSchema,
   accessSessionPath, createEntitySchema, entityCommandSchema, equipmentPath, invitationIssueSchema,
   invitationRedeemSchema, invitationsPath, playerCommandSchema, playerSessionPath,
   roadEventCommandSchema, roadEventsPath, sessionPath, sessionRequestSchema, snapshotRequestSchema,
   worldId, worldStreamPath,
 } from "@sbs/contracts";
+import type { JournalEntry, PlayerCommand } from "@sbs/contracts";
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from "fastify";
 import type WebSocket from "ws";
@@ -19,8 +20,10 @@ import { createMediaRooms } from "../modules/communications/livekit";
 import type { MediaConfig } from "../modules/communications/livekit";
 import { createCommunications } from "../modules/communications/service";
 import { createInvitations } from "../modules/access/invitations";
+import type { PlayerSession } from "../modules/access/invitations";
 import { createOrganizerAccess } from "../modules/access/organizer";
 import { createQuarter } from "../modules/world/quarter";
+import { createJournal } from "../modules/world/journal";
 import type { OrganizerCommand, WorldUpdate } from "../modules/world/quarter";
 
 const sessionCookie = "sbs_session";
@@ -30,13 +33,21 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
   const quarter = await loadQuarter();
   const navigation = await loadNavigationContent(quarter.size);
   const pilot = await loadEngineerPilot(navigation);
-  if (!quarter.entities.some((entity) => entity.id === pilot.bank.mapEntityId && entity.kind === "building")) {
-    throw new Error("Отделение отсутствует на карте");
+  const locations = [pilot.bank, pilot.supplies.warehouse, pilot.supplies.office];
+  if (locations.some((location) =>
+    !quarter.entities.some((entity) => entity.id === location.mapEntityId && entity.kind === "building"))) {
+    throw new Error("Локация отсутствует на карте");
   }
   const invites = createInvitations(pilot.engineers);
-  const world = createQuarter(quarter, navigation, Date.now(), pilot);
+  const journal = createJournal();
+  const activeSessions = new Map<string, string>();
+  const seenConnections = new Set<string>();
+  const world = createQuarter(quarter, navigation, Date.now(), pilot, ({ playerId, tripId, locationId, at }) => {
+    const sessionId = activeSessions.get(playerId);
+    if (sessionId) journal.record({ type: "travel.arrived", at, playerId, sessionId, tripId, objectId: locationId, result: "ok" });
+  });
   const app = Fastify({ logger, trustProxy: trustLocalProxy ? "127.0.0.1" : false });
-  const listeners = new Map<WebSocket, { token: string; playerId?: string; commsLink?: string }>();
+  const listeners = new Map<WebSocket, { token: string; playerId?: string; sessionId?: string; commsLink?: string }>();
   const commsSockets = new Map<string, WebSocket>();
   const voiceZone = await loadVoiceZones(quarter.size);
   const media = mediaConfig && createMediaRooms(mediaConfig, () => app.log.warn("Не удалось закрыть комнату LiveKit"));
@@ -52,6 +63,7 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
       if (socket && socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     },
     retire(room) { void media?.retire(room); },
+    onCallActivity: journal.record,
   });
 
   await app.register(cookie);
@@ -82,12 +94,22 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
     }
   }
 
+  function hasConnection(sessionId: string) {
+    return [...listeners.values()].some((listener) => listener.sessionId === sessionId);
+  }
+
   function removeListener(socket: WebSocket) {
     const listener = listeners.get(socket);
     listeners.delete(socket);
+    const at = Date.now();
+    if (listener?.sessionId && listener.playerId && !hasConnection(listener.sessionId)) {
+      journal.record({
+        type: "session.disconnected", at, sessionId: listener.sessionId, playerId: listener.playerId, result: "closed",
+      });
+    }
     if (listener?.commsLink && listener.playerId) {
       commsSockets.delete(listener.commsLink);
-      communications.disconnect(listener.playerId, listener.commsLink, Date.now());
+      communications.disconnect(listener.playerId, listener.commsLink, at);
     }
   }
 
@@ -103,6 +125,8 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
     for (const session of invites.expire(now)) {
       disconnect(session.token);
       communications.expire(session.playerId, session.id, now);
+      activeSessions.delete(session.playerId);
+      seenConnections.delete(session.id);
       const left = world.deactivateEngineer(session.playerId);
       if (left) broadcast(left);
     }
@@ -166,12 +190,52 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
     if (!redeemed) return reply.code(401).send({ error: "invitation_invalid" });
 
     if (redeemed.revokedToken) disconnect(redeemed.revokedToken);
-    const joined = world.activateEngineer(redeemed.session.playerId);
+    const { id: sessionId, playerId } = redeemed.session;
+    activeSessions.set(playerId, sessionId);
+    journal.record({ type: "session.signedIn", at: now, sessionId, playerId, result: "ok" });
+    const joined = world.activateEngineer(playerId);
     if (joined) broadcast(joined);
     setCookie(request, reply, redeemed.session.token, Math.ceil((redeemed.session.expiresAt - now) / 1000));
     scheduleTransition();
     return reply.code(204).send();
   });
+
+  function executePlayerCommand(session: PlayerSession, command: PlayerCommand, at: number) {
+    const cached = session.results.get(command.commandId);
+    if (cached) return cached;
+
+    const { id: sessionId, playerId } = session;
+    const context = { at, sessionId, playerId, commandId: command.commandId };
+    const equipment = command.type === "action.request";
+    const inventory = command.type === "inventory.collect" || command.type === "inventory.deliver";
+    const attempt = equipment ? {
+      action: command.action, objectId: command.equipmentId === pilot.atm.id ? pilot.atm.id : undefined,
+    } : inventory ? {
+      action: command.type, objectId: locations.find(({ id }) => id === command.locationId)?.id,
+    } : undefined;
+    if (attempt) journal.record({ ...context, ...attempt, type: "action.attempted", result: "received" });
+
+    const { reply, change } = world.executePlayer(playerId, command, at);
+    session.results.set(command.commandId, reply);
+
+    if (attempt) {
+      let type: JournalEntry["type"];
+      if (!reply.ok) type = "action.rejected";
+      else if (command.type === "inventory.collect") type = "inventory.collected";
+      else if (command.type === "inventory.deliver") type = "inventory.delivered";
+      else if (equipment && command.action === "runSelfTest" && change) type = "equipment.restored";
+      else type = change ? "action.applied" : "action.completed";
+      journal.record({ ...context, ...attempt, type, result: reply.error ?? "ok", revision: reply.revision });
+    } else if (reply.ok && (command.type === "route.confirm" || command.type === "route.detour.confirm")) {
+      journal.record({
+        ...context, ...world.tripDetails(playerId), result: "ok", revision: reply.revision,
+        type: command.type === "route.confirm" ? "travel.started" : "travel.rerouted",
+      });
+    }
+
+    if (change) broadcast(change);
+    return reply;
+  }
 
   app.get(worldStreamPath, {
     websocket: true,
@@ -194,7 +258,8 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
       return;
     }
 
-    const playerId = invites.lookup(token, Date.now())?.playerId;
+    const player = invites.lookup(token, Date.now());
+    const playerId = player?.playerId;
     const sendSnapshot = (now: number) => socket.send(JSON.stringify(world.snapshot(now, playerId)));
     socket.on("close", () => { removeListener(socket); scheduleTransition(); });
     socket.on("error", (error) => request.log.debug({ err: error }, "WebSocket закрыт"));
@@ -232,14 +297,7 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
         }
         const command = playerCommandSchema.safeParse(message);
         if (session && command.success) {
-          let result = session.results.get(command.data.commandId);
-          if (!result) {
-            const { reply, change } = world.executePlayer(session.playerId, command.data, now);
-            result = reply;
-            session.results.set(command.data.commandId, reply);
-            if (change) broadcast(change);
-          }
-          socket.send(JSON.stringify(result));
+          socket.send(JSON.stringify(executePlayerCommand(session, command.data, now)));
         }
       }
       scheduleTransition();
@@ -248,7 +306,14 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
     const now = Date.now();
     advance(now);
     sendSnapshot(now);
-    listeners.set(socket, { token, playerId });
+    if (player && !hasConnection(player.id)) {
+      journal.record({
+        type: seenConnections.has(player.id) ? "session.reconnected" : "session.connected",
+        at: now, sessionId: player.id, playerId: player.playerId, result: "ok",
+      });
+      seenConnections.add(player.id);
+    }
+    listeners.set(socket, { token, playerId, sessionId: player?.id });
     scheduleTransition();
   });
 
@@ -280,6 +345,13 @@ export async function buildServer(organizerKey: string, logger = false, trustLoc
     } catch {
       return reply.code(503).send({ error: "audio_unavailable" });
     }
+  });
+
+  app.get(journalPath, (request, reply) => {
+    if (!organizerAuthorized(request)) return reply.code(401).send({ error: "organizer_key_required" });
+    const query = journalQuerySchema.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: "invalid_journal_query" });
+    return reply.header("Cache-Control", "no-store").send({ events: journal.read(query.data.sessionId) });
   });
 
   app.get(reportsPath, (request, reply) => {

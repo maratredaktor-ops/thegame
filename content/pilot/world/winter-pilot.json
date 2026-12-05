@@ -11,7 +11,8 @@
     { "kind": "square", "x": 1.5, "y": 2.9, "width": 4.5, "depth": 1.8 },
     { "kind": "road", "x": 4.2, "y": 3.9, "width": 1, "depth": 1.45 },
     { "kind": "square", "x": 5.85, "y": 3.3, "width": 1.5, "depth": 1.55 },
-    { "kind": "road", "x": 4.25, "y": 4.15, "width": 4.2, "depth": 0.65 }
+    { "kind": "road", "x": 4.25, "y": 4.15, "width": 4.2, "depth": 0.65 },
+    { "kind": "road", "x": 9.3, "y": 4.2, "width": 2.65, "depth": 1.08 }
   ],
   "laneMarkings": [
     { "x": 0.55, "y": 6.27, "width": 0.7, "depth": 0.06 },
@@ -46,6 +47,14 @@
       "kind": "crossing", "id": "crossing-01", "label": "Перекрёсток",
       "x": 8.9, "y": 6.3, "crosswalk": { "x": 6.6, "y": 5.3, "width": 0.85, "depth": 2 },
       "sign": { "x": 7.14, "y": 7.66 }
+    },
+    {
+      "kind": "building", "style": "house", "id": "building-warehouse", "label": "Склад",
+      "x": 5.45, "y": 2.85, "width": 1, "depth": 0.9, "entrance": { "x": 6.1, "y": 3.75 }
+    },
+    {
+      "kind": "building", "style": "house", "id": "building-office", "label": "Офис",
+      "x": 10.6, "y": 3.85, "width": 1.4, "depth": 0.6, "entrance": { "x": 11.2, "y": 4.45 }
     },
     { "kind": "tree", "id": "tree-01", "label": "Новогодняя ёлка", "x": 6.7, "y": 3.85 },
     { "kind": "lamp", "id": "lamp-01", "label": "Фонарь", "x": 5.8, "y": 7.88, "lit": false }

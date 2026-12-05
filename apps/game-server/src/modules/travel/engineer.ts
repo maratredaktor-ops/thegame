@@ -21,6 +21,7 @@ interface Engineer {
   missionId?: string;
   status: Travel["status"];
   tripId?: string;
+  destinationId?: string;
   schedule?: ScheduledLeg[];
   remaining?: Leg;
   offer?: Offer;
@@ -54,15 +55,24 @@ function remainingPath(geometry: MapPoint[], fraction: number, position: MapPoin
   return [position, geometry[geometry.length - 1]];
 }
 
+export interface EngineerArrival {
+  playerId: string;
+  tripId: string;
+  locationId: string;
+  at: number;
+}
+
 export function createEngineerTravel(
   pilot: EngineerPilot,
   roads: NavigationContent["roads"],
   permanentClosures: ReadonlySet<string>,
+  onArrival?: (arrival: EngineerArrival) => void,
 ) {
   const profiles = new Map(pilot.engineers.map((profile) => [profile.id, profile]));
   const engineers = new Map<string, Engineer>();
   const missionById = new Map(pilot.missions.map((mission) => [mission.id, mission]));
   const events = new Map<string, RoadEvent>();
+  const destinations = new Set([pilot.bank.id, pilot.supplies.warehouse.id, pilot.supplies.office.id]);
 
   function blockingReason(edgeId: string) {
     for (const event of events.values()) {
@@ -75,11 +85,11 @@ export function createEngineerTravel(
     return new Set([...permanentClosures, ...[...events.values()].flatMap((event) => event.edges.map(({ id }) => id))]);
   }
 
-  function findLegs(from: string | undefined, first?: Leg) {
+  function findLegs(destinationId: string | undefined, from: string | undefined, first?: Leg) {
     if (first && blockingReason(first.id)) return undefined;
     const node = first?.to ?? from;
-    if (node === undefined) return undefined;
-    const route = findRoute(roads, node, pilot.bank.id, closedRoads());
+    if (node === undefined || !destinationId) return undefined;
+    const route = findRoute(roads, node, destinationId, closedRoads());
     if (!route) return undefined;
     const legs = route.map(asLeg);
     if (first) legs.unshift(first);
@@ -91,7 +101,7 @@ export function createEngineerTravel(
   }
 
   function prepareWaiting(engineer: Engineer, at: number) {
-    const route = findLegs(engineer.nodeId, engineer.remaining);
+    const route = findLegs(engineer.destinationId, engineer.nodeId, engineer.remaining);
     engineer.offer = route?.length ? propose(route, at) : undefined;
   }
 
@@ -128,7 +138,7 @@ export function createEngineerTravel(
     }
 
     engineer.reason = blockingReason(ahead.leg.id);
-    const tail = findLegs(current.leg.to);
+    const tail = findLegs(engineer.destinationId, current.leg.to);
     engineer.offer = tail ? propose(tail, current.section.endsAt) : undefined;
     return true;
   }
@@ -142,7 +152,7 @@ export function createEngineerTravel(
           break;
         case "ready":
           if (engineer.offer?.legs.some((leg) => blockingReason(leg.id))) {
-            const route = findLegs(engineer.nodeId);
+            const route = findLegs(engineer.destinationId, engineer.nodeId);
             engineer.offer = route?.length ? propose(route, at) : undefined;
             if (!engineer.offer) engineer.status = "idle";
             changed = true;
@@ -167,7 +177,7 @@ export function createEngineerTravel(
     engineer.remaining = undefined;
   }
 
-  function command(playerId: string, command: Exclude<PlayerCommand, { type: "action.request" }>, at: number): string | undefined {
+  function command(playerId: string, command: Exclude<PlayerCommand, { type: "action.request" | "inventory.collect" | "inventory.deliver" }>, at: number): string | undefined {
     const engineer = engineers.get(playerId);
     if (!engineer?.visible) return "player_not_present";
 
@@ -179,9 +189,10 @@ export function createEngineerTravel(
 
       case "destination.select": {
         if (engineer.status === "moving" || engineer.status === "waiting") return "trip_in_progress";
-        if (command.destinationId !== pilot.bank.id) return "destination_unavailable";
-        const route = findLegs(engineer.nodeId);
+        if (!destinations.has(command.destinationId)) return "destination_unavailable";
+        const route = findLegs(command.destinationId, engineer.nodeId);
         if (!route?.length) return "route_unavailable";
+        engineer.destinationId = command.destinationId;
         engineer.offer = propose(route, at);
         engineer.status = "ready";
         engineer.reason = undefined;
@@ -226,6 +237,7 @@ export function createEngineerTravel(
       travel: {
         status,
         tripId: engineer.tripId,
+        destinationId: engineer.destinationId,
         arrivesAt: engineer.reason ? undefined : schedule?.at(-1)?.section.endsAt,
         route: schedule?.map((segment) => segment.section),
         offer: offer && {
@@ -307,6 +319,9 @@ export function createEngineerTravel(
           engineer.schedule = undefined;
           engineer.offer = undefined;
           engineer.reason = undefined;
+          if (engineer.tripId) onArrival?.({
+            playerId: engineer.profile.id, tripId: engineer.tripId, locationId: current.leg.to, at,
+          });
           continue;
         }
         const reason = blockingReason(following.leg.id);
@@ -352,6 +367,11 @@ export function createEngineerTravel(
       const section = engineer.schedule?.[0]?.section;
       if (!section || engineer.status !== "moving") return engineer.pose;
       return samplePolyline(section.geometry, (now - section.startsAt) / (section.endsAt - section.startsAt));
+    },
+
+    tripDetails(playerId: string) {
+      const engineer = engineers.get(playerId);
+      return { tripId: engineer?.tripId, objectId: engineer?.destinationId };
     },
 
     isAt(playerId: string, locationId: string) {

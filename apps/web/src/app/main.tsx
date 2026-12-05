@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import type { CommunicationsState, EquipmentFeedback, MobileEntity } from "@sbs/contracts";
+import type { CommunicationsState, EquipmentFeedback, MobileEntity, PlayerCommandResult } from "@sbs/contracts";
 import { Communications, communicationErrors } from "../features/communications/Communications";
 import { BankBranch } from "../features/locations/BankBranch";
+import { SupplyRoom } from "../features/locations/SupplyRoom";
 import { QuarterMap } from "../features/map/QuarterMap";
 import { EngineerPhone, TripStatus } from "../features/phone/EngineerPhone";
 import { checkSession, startSession, watchWorld } from "../transport/world";
@@ -100,9 +101,10 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [synced, setQuarter] = useState<SyncedQuarter>();
   const [connection, setConnection] = useState<Connection>("connecting");
   const [selectedId, setSelectedId] = useState("lamp-01");
-  const [panel, setPanel] = useState<"objects" | "phone" | "branch">("objects");
+  const [panel, setPanel] = useState<"objects" | "phone" | "branch" | "supply">("objects");
   const [commandError, setCommandError] = useState("");
   const [equipmentFeedback, setEquipmentFeedback] = useState<EquipmentFeedback>();
+  const [inventoryFeedback, setInventoryFeedback] = useState<PlayerCommandResult["inventoryFeedback"]>();
   const [comms, setComms] = useState<CommunicationsState>();
   const [commsOpen, setCommsOpen] = useState(false);
   const [peerId, setPeerId] = useState("");
@@ -114,6 +116,7 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
     const stream = watchWorld(setConnection, setQuarter, onSessionExpired, (reply) => {
       setCommandError(reply.ok ? "" : commandErrorText[reply.error ?? ""] ?? "Действие недоступно.");
       setEquipmentFeedback(reply.equipmentFeedback);
+      setInventoryFeedback(reply.inventoryFeedback);
     }, setComms, (result) => {
       if (!result.ok) setCommsNotice(communicationErrors[result.error ?? ""] ?? "Действие связи недоступно.");
       else if (result.commandId === reportId.current) setCommsNotice("Жалоба отправлена.");
@@ -126,6 +129,9 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
   const self = quarter?.self;
   const selected = quarter?.entities.find((entity) => entity.id === selectedId);
   const chosenEngineer = quarter?.engineers.find((engineer) => engineer.id === selectedId);
+  const selectedSupply = quarter?.supplyLocations?.find(({ mapEntityId }) => mapEntityId === selectedId);
+  const supplyAt = self?.travel.status === "arrived"
+    ? quarter?.supplyLocations?.find(({ id }) => id === self.travel.destinationId) : undefined;
   const connected = connection === "online";
 
   const hasComms = !!comms;
@@ -148,6 +154,7 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
   function send(command: PlayerAction) {
     setCommandError("");
     setEquipmentFeedback(undefined);
+    setInventoryFeedback(undefined);
     controls.current?.send(command);
   }
 
@@ -174,9 +181,13 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
           <aside className="object-panel" aria-label={panel === "objects" ? "Объекты квартала" : "Инженер"}>
             {panel === "phone" && self ? (
               <EngineerPhone snapshot={quarter} self={self} serverTimeOffset={synced.serverTimeOffset}
-                connected={connected} onCommand={send} onOpenBranch={() => setPanel("branch")} />
+                connected={connected} onCommand={send} onOpenBranch={() => setPanel("branch")}
+                supplyAt={supplyAt} onOpenSupply={() => setPanel("supply")} />
             ) : panel === "branch" && self?.atm && quarter.bank ? (
               <BankBranch bank={quarter.bank} atm={self.atm} connected={connected} feedback={equipmentFeedback}
+                onCommand={send} onClose={() => setPanel("objects")} />
+            ) : panel === "supply" && supplyAt && self?.cargo ? (
+              <SupplyRoom location={supplyAt} cargo={self.cargo} connected={connected} feedback={inventoryFeedback}
                 onCommand={send} onClose={() => setPanel("objects")} />
             ) : (
               <>
@@ -201,6 +212,12 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
                   <section className="selection" aria-label="Выбранный объект">
                     <h3>{selected.label}</h3>
                     <span className="entity-id">{selected.id}</span>
+                    {selectedSupply && (
+                      <p>
+                        {selectedSupply.kind === "warehouse" ? "Комплектов на складе" : "Комплектов принято в офисе"}{" "}
+                        <output aria-label="Количество комплектов">{selectedSupply.quantity}</output>
+                      </p>
+                    )}
                     {selected.kind === "lamp" && (
                       <output className={selected.lit ? "lamp lit" : "lamp"} aria-label="Состояние фонаря">
                         {selected.lit ? "Включён" : "Выключен"}
@@ -242,6 +259,10 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
 
 const commandErrorText: Record<string, string> = {
   arrival_required: "Сначала прибудьте в отделение.",
+  supply_action_unavailable: "Операция с этим предметом здесь недоступна.",
+  supply_arrival_required: "Сначала прибудьте к месту выдачи или сдачи.",
+  stock_empty: "На складе больше нет комплектов.",
+  cargo_missing: "У вас нет комплекта для сдачи.",
   equipment_not_found: "Банкомат недоступен.",
   equipment_changed: "Состояние банкомата изменилось. Проверьте панель перед повтором.",
   equipment_working: "Банкомат уже в работе.",

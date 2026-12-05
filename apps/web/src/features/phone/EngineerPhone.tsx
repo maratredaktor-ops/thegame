@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { EngineerView, WorldSnapshot } from "@sbs/contracts";
+import type { EngineerView, SupplyLocation, WorldSnapshot } from "@sbs/contracts";
 import type { PlayerAction } from "../../transport/world";
 
 type Travel = EngineerView["travel"];
@@ -47,15 +47,18 @@ interface PhoneProps {
   connected: boolean;
   onCommand: (command: PlayerAction) => void;
   onOpenBranch: () => void;
+  supplyAt?: SupplyLocation;
+  onOpenSupply: () => void;
 }
 
 export function EngineerPhone({
-  snapshot, self, serverTimeOffset, connected, onCommand, onOpenBranch,
+  snapshot, self, serverTimeOffset, connected, onCommand, onOpenBranch, supplyAt, onOpenSupply,
 }: PhoneProps) {
   const { travel, mission } = self;
   const bank = snapshot.bank;
   const offer = travel.offer;
-  const canChooseDestination = !!bank && (travel.status === "idle" || travel.status === "ready");
+  const canChooseDestination = travel.status !== "moving" && travel.status !== "waiting";
+  const nextSupplyLocations = snapshot.supplyLocations?.filter((location) => location.id !== supplyAt?.id) ?? [];
 
   return (
     <section className="phone" aria-label="Смартфон инженера">
@@ -78,17 +81,29 @@ export function EngineerPhone({
           </div>
         )}
       </section>
+      {self.cargo && (
+        <section className="phone-section">
+          <h3>Предметы</h3>
+          <p>{self.cargo.label} <output aria-label="Комплектов с собой">{self.cargo.quantity}</output></p>
+        </section>
+      )}
       <section className="phone-section">
         <h3>Поездка</h3>
         <TripStatus travel={travel} serverTimeOffset={serverTimeOffset} />
         {travel.reason && <p className="road-reason" role="status">{travel.reason}</p>}
         {travel.status === "waiting" && !offer && <p>Проезда пока нет.</p>}
-        {canChooseDestination && (
+        {canChooseDestination && bank && !self.atm && (
           <button type="button" className="phone-button" disabled={!connected}
             onClick={() => onCommand({ type: "destination.select", destinationId: bank.id })}>
             Построить маршрут к банку
           </button>
         )}
+        {canChooseDestination && nextSupplyLocations.map((location) => (
+          <button key={location.id} type="button" className="phone-button" disabled={!connected}
+            onClick={() => onCommand({ type: "destination.select", destinationId: location.id })}>
+            {location.kind === "warehouse" ? "Построить маршрут к складу" : "Построить маршрут к офису"}
+          </button>
+        ))}
         {offer && (
           <>
             <p>Прибытие по предложенному маршруту</p>
@@ -106,6 +121,11 @@ export function EngineerPhone({
         <button type="button" className="phone-button" disabled={!self.atm} onClick={onOpenBranch}>
           Открыть отделение
         </button>
+        {supplyAt && (
+          <button type="button" className="phone-button" onClick={onOpenSupply}>
+            {supplyAt.kind === "warehouse" ? "Открыть склад" : "Открыть офис"}
+          </button>
+        )}
       </section>
     </section>
   );

@@ -24,6 +24,14 @@ type State = {
   localZone?: string;
   finished?: CommunicationsState["call"];
 };
+interface CallActivity {
+  type: "call.connected" | "call.finished";
+  at: number;
+  playerId: string;
+  sessionId: string;
+  objectId: string;
+  result: string;
+}
 type Report = { id: string; reporterId: string; peerId: string; reason: ReportReason; sentAt: number };
 
 export function createCommunications(options: {
@@ -32,6 +40,7 @@ export function createCommunications(options: {
   locate(playerId: string, at: number, inside: boolean): string | undefined;
   publish(playerId: string, link: string, snapshot: CommunicationsState): void;
   retire(room: string): void;
+  onCallActivity?(activity: CallActivity): void;
 }) {
   const people = new Map<string, State>();
   const calls = new Map<string, Call>();
@@ -85,13 +94,20 @@ export function createCommunications(options: {
     for (const state of changed) publish(state);
   }
 
-  function finish(call: Call, reason: EndReason, changed: Set<State>) {
+  function recordCall(call: Call, state: State, type: CallActivity["type"], at: number, result: string) {
+    options.onCallActivity?.({
+      type, at, playerId: state.playerId, sessionId: state.sessionId, objectId: call.id, result,
+    });
+  }
+
+  function finish(call: Call, reason: EndReason, changed: Set<State>, at: number) {
     if (call.stage !== "ringing") options.retire(call.id);
     for (const id of call.members) {
       calls.delete(id);
       const state = people.get(id)!;
       state.finished = { id: call.id, peerId: call.members.find((member) => member !== id)!, status: "ended", reason };
       changed.add(state);
+      recordCall(call, state, "call.finished", at, reason);
     }
   }
 
@@ -155,22 +171,26 @@ export function createCommunications(options: {
     if (command.type === "call.decline" || command.type === "call.accept") {
       if (call.stage !== "ringing" || call.members[1] !== id) return "call_unavailable";
       if (command.type === "call.decline") {
-        finish(call, "declined", changed);
+        finish(call, "declined", changed, at);
       } else {
         call.stage = "connecting";
         call.deadline = at + 20_000;
         for (const member of call.members) changed.add(people.get(member)!);
       }
     } else if (command.type === "call.end") {
-      finish(call, call.stage === "ringing" ? "cancelled" : "ended", changed);
+      finish(call, call.stage === "ringing" ? "cancelled" : "ended", changed, at);
     } else if (command.type === "call.failed" && call.stage !== "ringing") {
-      finish(call, command.reason, changed);
+      finish(call, command.reason, changed, at);
     } else if (command.type === "call.ready" && call.stage === "connecting") {
       call.ready.add(id);
       if (call.ready.size === 2) {
         call.stage = "active";
         call.deadline = Infinity;
-        for (const member of call.members) changed.add(people.get(member)!);
+        for (const member of call.members) {
+          const participant = people.get(member)!;
+          changed.add(participant);
+          recordCall(call, participant, "call.connected", at, "ok");
+        }
       }
     } else {
       return "call_unavailable";
@@ -185,7 +205,7 @@ export function createCommunications(options: {
     state.inside = false;
     const changed = new Set<State>();
     const call = calls.get(playerId);
-    if (call) finish(call, "disconnected", changed);
+    if (call) finish(call, "disconnected", changed, at);
     reconcile(at, changed);
   }
 
@@ -213,7 +233,7 @@ export function createCommunications(options: {
     advance(at: number) {
       const changed = new Set<State>();
       for (const call of new Set(calls.values())) {
-        if (call.deadline <= at) finish(call, "timeout", changed);
+        if (call.deadline <= at) finish(call, "timeout", changed, at);
       }
       reconcile(at, changed);
     },

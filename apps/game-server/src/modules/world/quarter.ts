@@ -8,8 +8,10 @@ import type {
   NavigationContent, NavigationEdge, NavigationNode, PedestrianProfile,
 } from "../../content/navigation";
 import type { EngineerPilot, ResetEquipment } from "../../content/engineer-trip";
+import { createSupplies } from "../inventory/supplies";
 import { createAtm } from "../locations/atm";
 import { createEngineerTravel } from "../travel/engineer";
+import type { EngineerArrival } from "../travel/engineer";
 import { findRoute } from "../travel/route";
 import { nextCrossingStart } from "../travel/signal";
 
@@ -44,7 +46,10 @@ function transitionAt(trip: Trip) {
 
 const noRoadClosures = new Set<string>();
 
-export function createQuarter(content: Quarter, navigation: NavigationContent, startedAt: number, pilot?: EngineerPilot) {
+export function createQuarter(
+  content: Quarter, navigation: NavigationContent, startedAt: number, pilot?: EngineerPilot,
+  onEngineerArrival?: (arrival: EngineerArrival) => void,
+) {
   const { roads, pedestrians, catalog } = navigation;
   let revision = 0;
   const entities = new Map(content.entities.map((entity) => [entity.id, entity]));
@@ -55,23 +60,28 @@ export function createQuarter(content: Quarter, navigation: NavigationContent, s
   const signals = new Map<string, PedestrianSignal>();
   const blocked = new Set<string>();
   const closedEdges = new Map<string, ClosedEdge>();
-  const engineers = pilot && createEngineerTravel(pilot, roads, blocked);
+  const engineers = pilot && createEngineerTravel(pilot, roads, blocked, onEngineerArrival);
 
+  const supplies = pilot && engineers && createSupplies(pilot, engineers.isAt);
   const atm = pilot && engineers && createAtm(pilot, engineers.isAt);
 
   function publicBank() {
     return pilot && atm && { ...pilot.bank, atmStatus: atm.status() };
   }
 
+  function playerDetails(view: EngineerView): EngineerView {
+    return { ...view, atm: atm?.panel(view.playerId), cargo: supplies?.view(view.playerId) };
+  }
+
   function publishEngineers(): EngineerUpdate {
     const { engineers: markers, roadEvents } = engineers!.publicState();
     const privateViews = engineers!.privateState();
     for (const [id, view] of privateViews) {
-      privateViews.set(id, { ...view, atm: atm?.panel(id) });
+      privateViews.set(id, playerDetails(view));
     }
     return {
       type: "engineersChanged", worldId: content.worldId, revision: ++revision,
-      engineers: markers, roadEvents, bank: publicBank(), privateViews,
+      engineers: markers, roadEvents, bank: publicBank(), supplyLocations: supplies?.locations(), privateViews,
     };
   }
 
@@ -255,7 +265,7 @@ export function createQuarter(content: Quarter, navigation: NavigationContent, s
         ...content, type: "snapshot", entities: [...entities.values()],
         closedEdges: [...closedEdges.values()], revision, serverTime: now,
         engineers: [], roadEvents: [], ...engineers?.publicState(), bank: publicBank(),
-        self: view && { ...view, atm: atm?.panel(view.playerId) },
+        supplyLocations: supplies?.locations(), self: view && playerDetails(view),
       };
     },
 
@@ -273,17 +283,25 @@ export function createQuarter(content: Quarter, navigation: NavigationContent, s
       return engineers?.deactivate(id) ? publishEngineers() : undefined;
     },
 
+    tripDetails(playerId: string) {
+      return engineers?.tripDetails(playerId);
+    },
+
     executePlayer(playerId: string, command: PlayerCommand, at: number) {
       if (!engineers) throw new Error("Сценарий инженера не загружен");
       const result = command.type === "action.request"
         ? atm!.execute(playerId, command)
-        : { error: engineers.command(playerId, command, at) };
+        : { error: command.type === "inventory.collect" || command.type === "inventory.deliver"
+          ? supplies!.execute(playerId, command)
+          : engineers.command(playerId, command, at) };
       const error = "error" in result ? result.error : undefined;
       const changed = "changed" in result ? result.changed : !error;
       const change = changed ? publishEngineers() : undefined;
       const reply: PlayerCommandResult = {
         type: "commandResult", commandId: command.commandId, revision, ok: error === undefined, error,
         equipmentFeedback: "equipmentFeedback" in result ? result.equipmentFeedback : undefined,
+        inventoryFeedback: error ? undefined : command.type === "inventory.collect" ? "collected"
+          : command.type === "inventory.deliver" ? "delivered" : undefined,
       };
       return { reply, change };
     },

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cargoSchema, inventoryCollectSchema, inventoryDeliverSchema } from "./inventory";
 import { atmPanelSchema, atmStatusSchema, equipmentActionSchema, equipmentFeedbackSchema } from "./equipment";
 
 export const pilotId = z.string().min(1).max(100);
@@ -30,6 +31,8 @@ export const playerCommandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("route.confirm"), commandId, routeId: pilotId }),
   z.strictObject({ type: z.literal("route.detour.confirm"), commandId, routeId: pilotId }),
   equipmentActionSchema,
+  inventoryCollectSchema,
+  inventoryDeliverSchema,
 ]);
 
 export const playerCommandResultSchema = z.object({
@@ -39,6 +42,7 @@ export const playerCommandResultSchema = z.object({
   ok: z.boolean(),
   error: z.string().optional(),
   equipmentFeedback: equipmentFeedbackSchema.optional(),
+  inventoryFeedback: z.enum(["collected", "delivered"]).optional(),
 });
 
 const status = z.enum(["idle", "ready", "moving", "waiting", "arrived"]);
@@ -90,11 +94,13 @@ export const routeOfferSchema = z.object({
 export const engineerViewSchema = z.object({
   playerId: pilotId,
   atm: atmPanelSchema.optional(),
+  cargo: cargoSchema.optional(),
   missions: z.array(missionDetailSchema.pick({ id: true, title: true })),
   mission: missionDetailSchema.optional(),
   travel: z.object({
     status,
     tripId: pilotId.optional(),
+    destinationId: pilotId.optional(),
     arrivesAt: z.number().int().optional(),
     route: z.array(sectionSchema).optional(),
     offer: routeOfferSchema.optional(),

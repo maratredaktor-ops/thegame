@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { bankBranchSchema, missionDetailSchema, pilotId } from "@sbs/contracts";
+import { bankBranchSchema, inventoryItemSchema, missionDetailSchema, pilotId, supplyLocationSchema } from "@sbs/contracts";
 import { z } from "zod";
 import type { NavigationContent } from "./navigation";
 
@@ -27,6 +27,12 @@ const pilotSchema = z.object({
     symptom: z.string().min(1),
     initialFault: atmFaultSchema,
   }),
+  supplies: z.strictObject({
+    warehouse: supplyLocationSchema,
+    office: supplyLocationSchema,
+    item: inventoryItemSchema,
+    initialStock: z.number().int().positive(),
+  }),
   missions: z.array(missionDetailSchema),
   engineers: z.array(engineerSchema),
   events: z.array(z.object({
@@ -43,7 +49,10 @@ export async function loadEngineerPilot(navigation: NavigationContent): Promise<
   const pilot = pilotSchema.parse(JSON.parse(await readFile(file, "utf8")));
   const { roads } = navigation;
   const idsUnique = (records: { id: string }[]) => new Set(records.map(({ id }) => id)).size === records.length;
-  if (pilot.atm.branchId !== pilot.bank.id || !roads.nodes.has(pilot.bank.id) || !idsUnique(pilot.missions) || !idsUnique(pilot.engineers) ||
+  const locations = [pilot.bank, pilot.supplies.warehouse, pilot.supplies.office];
+  if (pilot.atm.branchId !== pilot.bank.id || !idsUnique(locations) ||
+      new Set(locations.map(({ mapEntityId }) => mapEntityId)).size !== locations.length ||
+      locations.some(({ id }) => !roads.nodes.has(id)) || !idsUnique(pilot.missions) || !idsUnique(pilot.engineers) ||
       !idsUnique(pilot.events) ||
       pilot.engineers.some((profile) => !roads.nodes.has(profile.spawnNodeId) ||
         profile.missionIds.some((id) => !pilot.missions.some((mission) => mission.id === id))) ||

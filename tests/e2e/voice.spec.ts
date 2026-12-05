@@ -1,7 +1,7 @@
 import { expect, firefox, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
-  invitationsPath, reportsPath, roadEventsPath, voiceGrantPath, voiceGrantSchema, worldMessageSchema, worldStreamPath,
+  invitationsPath, journalPath, journalResponseSchema, reportsPath, roadEventsPath, voiceGrantPath, voiceGrantSchema, worldMessageSchema, worldStreamPath,
 } from "@sbs/contracts";
 
 const organizerHeaders = { Authorization: "Bearer mvp-01-e2e" };
@@ -216,6 +216,18 @@ test("SSD-005 carries live audio and text during the detour and isolates the loc
     await expect(page.getByLabel("Банкомат на карте")).toHaveText("Банкомат в работе");
     await button(page, "Завершить звонок").click();
     await expect(callState(second)).toHaveText("Звонок завершён");
+    const journalResponse = await request.get(journalPath, { headers: organizerHeaders });
+    expect(journalResponse.status()).toBe(200);
+    const journal = journalResponseSchema.parse(await journalResponse.json()).events;
+    expect(journal).toEqual(expect.arrayContaining([
+      expect.objectContaining({ playerId: "engineer-a", type: "travel.rerouted" }),
+      expect.objectContaining({ playerId: "engineer-a", type: "travel.arrived", objectId: "branch-01" }),
+      expect.objectContaining({ playerId: "engineer-a", type: "equipment.restored", objectId: "atm-01" }),
+      expect.objectContaining({ playerId: "engineer-a", type: "call.connected", objectId: direct.room }),
+      expect.objectContaining({ playerId: "engineer-b", type: "call.finished", objectId: direct.room, result: "ended" }),
+    ]));
+    expect(JSON.stringify(journal)).not.toContain("Еду по объезду");
+    expect(JSON.stringify(journal)).not.toContain(direct.token);
     expect((await second.request.post(voiceGrantPath, { data: { room: direct.room } })).status()).toBe(403);
     expect(await canJoin(direct)).toBe(false);
 

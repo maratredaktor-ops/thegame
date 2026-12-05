@@ -7,7 +7,9 @@
     {"id": "engineer-turn", "label": "Основной перекрёсток", "x": 8.35, "y": 6.85},
     {"id": "branch-01", "label": "Отделение банка", "x": 4.7, "y": 4.25},
     {"id": "detour-corner", "label": "Северный объезд", "x": 8.35, "y": 4.45},
-    {"id": "spawn-b", "label": "Северный въезд", "x": 9.4, "y": 1.6}
+    {"id": "spawn-b", "label": "Северный въезд", "x": 9.4, "y": 1.6},
+    {"id": "warehouse-01", "label": "Склад", "x": 6.1, "y": 4.55},
+    {"id": "office-01", "label": "Офис", "x": 11.6, "y": 5.05}
   ],
   "edges": [
     {
@@ -47,6 +49,21 @@
       "id": "edge-observer-in", "from": "spawn-b", "to": "detour-corner",
       "durationSeconds": 6, "closable": true,
       "geometry": [{"x": 9.4, "y": 1.6}, {"x": 9.4, "y": 4.0}, {"x": 8.35, "y": 4.45}]
+    },
+    {
+      "id": "edge-bank-warehouse", "from": "branch-01", "to": "warehouse-01",
+      "durationSeconds": 4, "closable": true,
+      "geometry": [{"x": 4.7, "y": 4.25}, {"x": 5.1, "y": 4.45}, {"x": 6.1, "y": 4.55}]
+    },
+    {
+      "id": "edge-warehouse-office", "from": "warehouse-01", "to": "office-01",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [{"x": 6.1, "y": 4.55}, {"x": 8.35, "y": 4.45}, {"x": 10.75, "y": 4.45}, {"x": 11.6, "y": 5.05}]
+    },
+    {
+      "id": "edge-office-bank", "from": "office-01", "to": "branch-01",
+      "durationSeconds": 9, "closable": true,
+      "geometry": [{"x": 11.6, "y": 5.05}, {"x": 10.75, "y": 4.45}, {"x": 8.35, "y": 4.45}, {"x": 5.1, "y": 4.45}, {"x": 4.7, "y": 4.25}]
     }
   ]
 }

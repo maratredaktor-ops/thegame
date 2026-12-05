@@ -11,6 +11,12 @@
     "symptom": "Банкомат не обслуживает клиентов.",
     "initialFault": "fault-power-off"
   },
+  "supplies": {
+    "warehouse": { "id": "warehouse-01", "mapEntityId": "building-warehouse", "label": "Склад" },
+    "office": { "id": "office-01", "mapEntityId": "building-office", "label": "Офис" },
+    "item": { "id": "supply-kit", "label": "Комплект расходников" },
+    "initialStock": 3
+  },
   "missions": [
     {
       "id": "mission-atm-before-opening",

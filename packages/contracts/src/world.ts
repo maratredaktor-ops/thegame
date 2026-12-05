@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { supplyLocationViewSchema } from "./inventory";
 import {
   bankBranchSchema, engineerMarkerSchema, engineerViewSchema, mapPointSchema, pilotId,
   roadEventCommandSchema, roadEventSchema, sectionSchema,
@@ -142,6 +143,7 @@ export const worldSnapshotSchema = quarterSchema.extend({
   engineers: z.array(engineerMarkerSchema).default([]),
   roadEvents: z.array(roadEventSchema).default([]),
   bank: bankBranchSchema.optional(),
+  supplyLocations: z.array(supplyLocationViewSchema).optional(),
   self: engineerViewSchema.optional(),
 });
 
@@ -162,6 +164,7 @@ const engineersChangedSchema = change.extend({
   engineers: z.array(engineerMarkerSchema),
   roadEvents: z.array(roadEventSchema),
   bank: bankBranchSchema.optional(),
+  supplyLocations: z.array(supplyLocationViewSchema).optional(),
   self: engineerViewSchema.optional(),
 });
 
@@ -194,3 +197,6 @@ export type MobileEntity = Van | Pedestrian;
 export type ActivateRoadEvent = z.infer<typeof roadEventCommandSchema>;
 
 export * from "./communications";
+
+export * from "./inventory";
+export * from "./journal";

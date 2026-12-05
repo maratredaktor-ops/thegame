@@ -4,6 +4,7 @@ import { defineConfig } from "@playwright/test";
 const quarterURL = "http://127.0.0.1:4173";
 const engineerURL = "http://127.0.0.1:4174";
 const equipmentURL = "http://127.0.0.1:4175";
+const inventoryURL = "http://127.0.0.1:4177";
 const voiceURL = "http://127.0.0.1:4176";
 const voiceConfigured = !!(process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET);
 
@@ -29,9 +30,10 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_EXECUTABLE },
   },
   projects: [
-    { name: "quarter", testIgnore: ["**/engineer.spec.ts", "**/equipment.spec.ts", "**/voice.spec.ts"], use: { baseURL: quarterURL } },
+    { name: "quarter", testIgnore: ["**/engineer.spec.ts", "**/equipment.spec.ts", "**/voice.spec.ts", "**/inventory.spec.ts"], use: { baseURL: quarterURL } },
     { name: "engineer", testMatch: "**/engineer.spec.ts", use: { baseURL: engineerURL } },
     { name: "equipment", testMatch: "**/equipment.spec.ts", use: { baseURL: equipmentURL } },
+    { name: "inventory", testMatch: "**/inventory.spec.ts", use: { baseURL: inventoryURL } },
     ...(voiceConfigured ? [{
       name: "voice",
       testMatch: "**/voice.spec.ts",
@@ -49,7 +51,7 @@ export default defineConfig({
     }] : []),
   ],
   webServer: [
-    ...servers(quarterURL, "3301"), ...servers(engineerURL, "3302"), ...servers(equipmentURL, "3303"),
+    ...servers(quarterURL, "3301"), ...servers(engineerURL, "3302"), ...servers(equipmentURL, "3303"), ...servers(inventoryURL, "3305"),
     ...(voiceConfigured ? servers(voiceURL, "3304") : []),
   ],
 });
