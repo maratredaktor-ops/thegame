@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { mapPointSchema, pedestrianSignalSchema } from "@sbs/contracts";
 import type { MapPoint, Quarter } from "@sbs/contracts";
 import { z } from "zod";
+import { participantSpawn } from "./pilot-participants";
+import type { PilotParticipant } from "./pilot-participants";
 
 const id = z.string().min(1).max(100);
 const nodeSchema = mapPointSchema.extend({ id, label: z.string().min(1) });
@@ -86,7 +88,7 @@ function indexGraph<Edge extends NavigationEdge>(
   return { nodes, edges, outgoing };
 }
 
-export async function loadNavigationContent(size: Quarter["size"]) {
+export async function loadNavigationContent(size: Quarter["size"], participants: PilotParticipant[] = []) {
   const folder = new URL("../../../../content/pilot/", import.meta.url);
   const [roadsJson, pedestrianJson, catalogJson] = await Promise.all([
     readFile(new URL("world/road-graph.json", folder), "utf8"),
@@ -95,7 +97,20 @@ export async function loadNavigationContent(size: Quarter["size"]) {
   ]);
   const pedestrianData = pedestrianGraphSchema.parse(JSON.parse(pedestrianJson));
   const outside = (point: MapPoint) => point.x > size.width || point.y > size.depth;
-  const roads = indexGraph(roadSchema.parse(JSON.parse(roadsJson)), outside);
+  const roadData = roadSchema.parse(JSON.parse(roadsJson));
+  if (participants.length) {
+    const target = roadData.nodes.find(({ id }) => id === "detour-corner");
+    if (!target) throw new Error("На графе отсутствует северный выезд");
+    for (const { id, label, x, y } of participants) {
+      const spawn = participantSpawn(id);
+      roadData.nodes.push({ id: spawn, label, x, y });
+      roadData.edges.push({
+        id: `edge-${spawn}`, from: spawn, to: target.id, durationSeconds: 6, closable: true,
+        geometry: [{ x, y }, { x: target.x, y: target.y }],
+      });
+    }
+  }
+  const roads = indexGraph(roadData, outside);
   const pedestrians = indexGraph(pedestrianData, outside);
   const catalog = uniqueById(catalogSchema.parse(JSON.parse(catalogJson)));
   const signals = uniqueById(pedestrianData.signals);

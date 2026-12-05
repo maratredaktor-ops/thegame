@@ -6,7 +6,17 @@ const engineerURL = "http://127.0.0.1:4174";
 const equipmentURL = "http://127.0.0.1:4175";
 const locationsURL = "http://127.0.0.1:4178";
 const inventoryURL = "http://127.0.0.1:4177";
+const trafficURL = "http://127.0.0.1:4182";
+const firefoxURL = "http://127.0.0.1:4183";
 const voiceURL = "http://127.0.0.1:4176";
+const firefoxEnabled = process.env.PILOT_FIREFOX === "1";
+const firefoxOptions = {
+  firefoxUserPrefs: {
+    "media.navigator.streams.fake": true,
+    "media.navigator.permission.disabled": true,
+    "media.autoplay.default": 0,
+  },
+};
 const voiceConfigured = !!(process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET);
 
 function servers(baseURL: string, serverPort: string) {
@@ -31,11 +41,20 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_EXECUTABLE },
   },
   projects: [
-    { name: "quarter", testIgnore: ["**/engineer.spec.ts", "**/equipment.spec.ts", "**/voice.spec.ts", "**/inventory.spec.ts", "**/locations.spec.ts"], use: { baseURL: quarterURL } },
+    { name: "quarter", testMatch: "**/quarter.spec.ts", use: { baseURL: quarterURL } },
+    { name: "traffic", testMatch: "**/traffic.spec.ts", use: { baseURL: trafficURL } },
     { name: "engineer", testMatch: "**/engineer.spec.ts", use: { baseURL: engineerURL } },
     { name: "equipment", testMatch: "**/equipment.spec.ts", use: { baseURL: equipmentURL } },
     { name: "locations", testMatch: "**/locations.spec.ts", use: { baseURL: locationsURL } },
     { name: "inventory", testMatch: "**/inventory.spec.ts", use: { baseURL: inventoryURL } },
+    ...(firefoxEnabled ? [
+      { name: "quarter-firefox", testMatch: "**/traffic.spec.ts", use: {
+        browserName: "firefox" as const, baseURL: firefoxURL, launchOptions: firefoxOptions,
+      } },
+      ...(voiceConfigured ? [{ name: "voice-firefox", testMatch: "**/voice.spec.ts", use: {
+        browserName: "firefox" as const, baseURL: "http://127.0.0.1:4184", launchOptions: firefoxOptions,
+      } }] : []),
+    ] : []),
     ...(voiceConfigured ? [{
       name: "voice",
       testMatch: "**/voice.spec.ts",
@@ -55,6 +74,9 @@ export default defineConfig({
   webServer: [
     ...servers(quarterURL, "3301"), ...servers(engineerURL, "3302"), ...servers(equipmentURL, "3303"), ...servers(inventoryURL, "3305"),
     ...servers(locationsURL, "3318"),
+    ...servers(trafficURL, "3322"),
     ...(voiceConfigured ? servers(voiceURL, "3304") : []),
+    ...(firefoxEnabled ? servers(firefoxURL, "3323") : []),
+    ...(firefoxEnabled && voiceConfigured ? servers("http://127.0.0.1:4184", "3324") : []),
   ],
 });

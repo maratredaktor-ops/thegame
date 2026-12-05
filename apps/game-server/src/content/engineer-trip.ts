@@ -4,6 +4,8 @@ import {
 } from "@sbs/contracts";
 import { z } from "zod";
 import type { NavigationContent } from "./navigation";
+import { participantSpawn } from "./pilot-participants";
+import type { PilotParticipant } from "./pilot-participants";
 
 export const atmFaultSchema = z.enum(["fault-power-off", "fault-link-module"]);
 export type AtmFault = z.infer<typeof atmFaultSchema>;
@@ -60,9 +62,12 @@ export type EngineerPilot = z.infer<typeof pilotSchema>;
 export type BankDefinition = z.infer<typeof bankSchema>;
 export type LocationDefinition = z.infer<typeof locationDefinition>;
 
-export async function loadEngineerPilot(navigation: NavigationContent): Promise<EngineerPilot> {
+export async function loadEngineerPilot(navigation: NavigationContent, participants: PilotParticipant[] = []): Promise<EngineerPilot> {
   const file = new URL("../../../../content/pilot/scenarios/engineer-trip.json", import.meta.url);
   const pilot = pilotSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  pilot.engineers.push(...participants.map(({ id, label }) => ({
+    id, label, spawnNodeId: participantSpawn(id), missionIds: [], spareLinkModules: 0,
+  })));
   const { roads } = navigation;
   const { locations } = pilot;
   const idsUnique = (records: { id: string }[]) => new Set(records.map(({ id }) => id)).size === records.length;

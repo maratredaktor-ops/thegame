@@ -14,6 +14,7 @@ import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from "fast
 import type WebSocket from "ws";
 import { loadEngineerPilot, resetEquipmentSchema } from "../content/engineer-trip";
 import { loadNavigationContent } from "../content/navigation";
+import { loadPilotParticipants } from "../content/pilot-participants";
 import { loadQuarter } from "../content/quarter";
 import { loadVoiceZones } from "../content/voice-zones";
 import { createMediaRooms } from "../modules/communications/livekit";
@@ -28,11 +29,14 @@ import type { OrganizerCommand, WorldUpdate } from "../modules/world/quarter";
 
 const sessionCookie = "sbs_session";
 
-export async function buildServer(organizerKey: string, logger = false, trustLocalProxy = false, mediaConfig?: MediaConfig) {
+export async function buildServer(
+  organizerKey: string, logger = false, trustLocalProxy = false, mediaConfig?: MediaConfig, pilotAcceptance = false,
+) {
   const organizer = createOrganizerAccess(organizerKey);
   const quarter = await loadQuarter();
-  const navigation = await loadNavigationContent(quarter.size);
-  const pilot = await loadEngineerPilot(navigation);
+  const participants = pilotAcceptance ? await loadPilotParticipants() : [];
+  const navigation = await loadNavigationContent(quarter.size, participants);
+  const pilot = await loadEngineerPilot(navigation, participants);
   const { locations } = pilot;
   const equipmentIds = new Set(locations.flatMap((location) => location.kind === "bank" ? [location.atm.id] : []));
   if (locations.some((location) =>

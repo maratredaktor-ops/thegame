@@ -9,7 +9,8 @@
     "build": "pnpm --filter @sbs/web build",
     "typecheck": "tsc --noEmit",
     "test": "pnpm -r --if-present test",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "pilot:run": "node tests/pilot/run.mjs"
   },
   "devDependencies": {
     "@sbs/contracts": "workspace:*",

@@ -26,7 +26,7 @@ async function chat(page: Page, text: string) {
 
 async function joinLocal(page: Page) {
   await button(page, "Включить локальный голос").click();
-  await expect(button(page, ptt)).toBeEnabled();
+  await expect(button(page, ptt)).toBeEnabled({ timeout: 15_000 });
 }
 
 async function signalLevel(page: Page, peerId: string): Promise<number> {
@@ -262,7 +262,8 @@ test("SSD-005 carries live audio and text during the detour and isolates the loc
   }
 });
 
-test("Chrome and Firefox exchange audio through the local media server", async ({ page, request, baseURL }) => {
+test("Chrome and Firefox exchange audio through the local media server", async ({ page, request, baseURL, browserName }) => {
+  test.skip(browserName !== "chromium", "Runs with Chromium and launches Firefox as its peer");
   test.skip(process.env.VOICE_TEST_FIREFOX !== "1", "Requires the optional Playwright Firefox installation");
   test.setTimeout(60_000);
   if (!baseURL) throw new Error("URL квартала не задан");

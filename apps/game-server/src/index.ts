@@ -10,7 +10,8 @@ const organizerKey = process.env.ORGANIZER_KEY ?? (
   credentials ? (await readFile(join(credentials, "organizer-key"), "utf8")).trim() : ""
 );
 const trustLocalProxy = process.env.GAME_SERVER_TRUST_LOCAL_PROXY === "1";
-const app = await buildServer(organizerKey, true, trustLocalProxy, readMediaConfig(process.env));
+const pilotAcceptance = process.env.GAME_PILOT_ACCEPTANCE === "1";
+const app = await buildServer(organizerKey, true, trustLocalProxy, readMediaConfig(process.env), pilotAcceptance);
 
 async function shutdown() {
   try {
