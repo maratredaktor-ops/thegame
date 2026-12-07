@@ -136,7 +136,7 @@ test("equipment mutations survive a lost reply and reject stale commands after a
       send(payload: object) { socket.send(JSON.stringify(payload)); },
       async take() {
         const { value: [raw] } = await queue.next();
-        assert.doesNotMatch(raw.toString(), /fault-power-off|fault-link-module/);
+        assert.doesNotMatch(raw.toString(), /fault-(power-off|link-module|cash-empty|receipts-empty)/);
         return JSON.parse(raw.toString()) as unknown;
       },
     };
@@ -146,6 +146,7 @@ test("equipment mutations survive a lost reply and reject stale commands after a
   const initial = worldMessageSchema.parse(await link.take());
   assert.equal(initial.type, "snapshot");
   assert.equal(initial.self?.atm, undefined);
+  assert.equal(initial.bank?.atmReport, "offline");
   const replace = {
     type: "action.request", equipmentId: "atm-01", commandId: randomUUID(),
     action: "replaceLinkModule", version: 1,
@@ -184,6 +185,7 @@ test("equipment mutations survive a lost reply and reject stale commands after a
   assert.equal(changed.type, "engineersChanged");
   assert.equal(changed.revision, resetRevision + 1);
   assert.equal(changed.bank?.atmStatus, "out_of_service");
+  assert.equal(changed.bank?.atmReport, "offline");
   assert.equal(changed.self?.atm?.spareModules, 0);
   // Capture the first acknowledgement on the wire, then reconnect as a client that did not process it.
   const original = playerCommandResultSchema.parse(await link.take());
@@ -196,6 +198,7 @@ test("equipment mutations survive a lost reply and reject stale commands after a
   assert.equal(fresh.type, "snapshot");
   assert.equal(fresh.revision, original.revision);
   assert.equal(fresh.self?.atm?.spareModules, 0);
+  assert.equal(fresh.bank?.atmReport, "offline");
   link.send(replace);
   assert.deepEqual(playerCommandResultSchema.parse(await link.take()), original);
 

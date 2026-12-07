@@ -291,9 +291,9 @@ test("stock is shared, both office receipts are independent and each ATM keeps i
   drive("branch-03");
   assert.ok(repair("atm-03", "restorePower").ok);
   assert.ok(repair("atm-03", "runSelfTest").ok);
-  assert.deepEqual(workingAtms(), ["branch-03"]);
+  assert.deepEqual(workingAtms(), ["branch-03", "branch-06"]);
   drive("branch-10");
   assert.ok(repair("atm-10", "replaceLinkModule").ok);
   assert.ok(repair("atm-10", "runSelfTest").ok);
-  assert.deepEqual(workingAtms(), ["branch-03", "branch-10"]);
+  assert.deepEqual(workingAtms(), ["branch-03", "branch-06", "branch-10"]);
 });

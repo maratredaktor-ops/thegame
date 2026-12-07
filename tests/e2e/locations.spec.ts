@@ -130,7 +130,7 @@ test("three engineers share locations while vehicle service, delays and the seco
     await button(observer, "Карта").click();
     await button(observer, "Западное отделение банка").click();
     await expect(observer.getByLabel("Статус выбранного банкомата")).toHaveText("Банкомат в работе");
-    await expect(observer.getByLabel("Банкомат на карте")).toHaveText("Банкомат неисправен");
+    await expect(observer.getByLabel("Отделение банка: Банкомат неисправен", { exact: true })).toBeVisible();
   } finally {
     await thirdContext.close();
     await observerContext.close();

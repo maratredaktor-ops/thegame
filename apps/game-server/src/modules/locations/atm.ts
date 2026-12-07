@@ -1,5 +1,12 @@
-import type { AtmPanel, AtmStatus, EquipmentAction, EquipmentFeedback } from "@sbs/contracts";
+import type { AtmPanel, AtmReport, AtmStatus, EquipmentAction, EquipmentFeedback } from "@sbs/contracts";
 import type { AtmFault, BankDefinition } from "../../content/engineer-trip";
+
+const faultReports: Record<AtmFault, AtmReport> = {
+  "fault-power-off": "offline",
+  "fault-link-module": "offline",
+  "fault-cash-empty": "cash_empty",
+  "fault-receipts-empty": "receipts_empty",
+};
 
 type Stage = "fault" | "readyForTest" | "working";
 type Result = { error: string } | { equipmentFeedback: EquipmentFeedback; changed: boolean };
@@ -9,7 +16,7 @@ export function createAtm(
 ) {
   const { atm } = bank;
   let fault = atm.initialFault;
-  let stage: Stage = "fault";
+  let stage: Stage = fault ? "fault" : "working";
   let version = 0;
 
   function feedback(message: string, changed = false): Result {
@@ -25,8 +32,9 @@ export function createAtm(
   return {
     id: atm.id,
 
-    status(): AtmStatus {
-      return stage === "working" ? "working" : "out_of_service";
+    publicStatus(): { atmStatus: AtmStatus; atmReport?: AtmReport } {
+      if (stage === "working") return { atmStatus: "working" };
+      return { atmStatus: "out_of_service", atmReport: fault && faultReports[fault] };
     },
 
     panel(playerId: string): AtmPanel | undefined {

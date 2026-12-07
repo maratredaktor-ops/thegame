@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { equipmentActionSchema, equipmentPath, invitationsPath, worldStreamPath } from "@sbs/contracts";
 
 const organizerHeaders = { Authorization: "Bearer mvp-01-e2e" };
-const mapStatus = (page: Page) => page.getByLabel("Банкомат на карте", { exact: true });
+const mapStatus = (page: Page, status: string) => page.getByLabel("Отделение банка: " + status, { exact: true });
 const panelStatus = (page: Page) => page.getByLabel("Статус банкомата", { exact: true });
 const outcome = (page: Page) => page.getByLabel("Результат действия");
 const spares = (page: Page) => page.getByLabel("Остаток модулей");
@@ -16,7 +16,7 @@ async function enter(page: Page, url: string, code: string) {
   await action(page, "Инженер").click();
   await page.getByLabel("Код приглашения").fill(code);
   await action(page, "Войти").click();
-  await expect(mapStatus(page)).toHaveText("Банкомат неисправен");
+  await expect(mapStatus(page, "Банкомат неисправен")).toBeVisible();
   await action(page, "Смартфон").click();
 }
 
@@ -83,11 +83,11 @@ test("two engineers diagnose both ATM faults and see a single confirmed repair",
     await action(page, "Включить питание").click();
     await expect(outcome(page)).toContainText("Питание включено");
     await expect(panelStatus(page)).toHaveText("Банкомат неисправен");
-    await expect(mapStatus(second)).toHaveText("Банкомат неисправен");
+    await expect(mapStatus(second, "Банкомат неисправен")).toBeVisible();
     await action(page, check).click();
     await expect(outcome(page)).toHaveText("Контрольная проверка пройдена.");
     await expect(panelStatus(page)).toHaveText("Банкомат в работе");
-    await expect(mapStatus(second)).toHaveText("Банкомат в работе");
+    await expect(mapStatus(second, "Банкомат в работе")).toBeVisible();
 
     await goToBank(second);
     await expect(panelStatus(second)).toHaveText("Банкомат в работе");
@@ -113,7 +113,7 @@ test("two engineers diagnose both ATM faults and see a single confirmed repair",
     await action(page, replace).click();
     await expect(outcome(page)).toContainText("Модуль заменён");
     await expect(spares(page)).toHaveText("0");
-    await expect(mapStatus(second)).toHaveText("Банкомат неисправен");
+    await expect(mapStatus(second, "Банкомат неисправен")).toBeVisible();
 
     await expect(second.getByLabel("Ревизия")).toHaveText(await page.getByLabel("Ревизия").innerText());
     race = true;
@@ -123,7 +123,7 @@ test("two engineers diagnose both ATM faults and see a single confirmed repair",
     for (const { send } of competingTests) send();
     for (const player of [page, second]) {
       await expect(panelStatus(player)).toHaveText("Банкомат в работе");
-      await expect(mapStatus(player)).toHaveText("Банкомат в работе");
+      await expect(mapStatus(player, "Банкомат в работе")).toBeVisible();
     }
     await expect.poll(async () => {
       const replies = await Promise.all([page, second].map(async (player) => [

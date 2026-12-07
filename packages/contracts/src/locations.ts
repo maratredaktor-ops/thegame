@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { atmStatusSchema } from "./equipment";
+import { atmReportSchema, atmStatusSchema } from "./equipment";
 import { supplyLocationSchema, supplyLocationViewSchema } from "./inventory";
 
 export const bankBranchSchema = supplyLocationSchema.extend({
   address: z.string().min(1),
   atmStatus: atmStatusSchema,
+  atmReport: atmReportSchema.optional(),
 });
 
 export const locationSchema = z.discriminatedUnion("kind", [

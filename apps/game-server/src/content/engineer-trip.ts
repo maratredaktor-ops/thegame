@@ -7,7 +7,9 @@ import type { NavigationContent } from "./navigation";
 import { participantSpawn } from "./pilot-participants";
 import type { PilotParticipant } from "./pilot-participants";
 
-export const atmFaultSchema = z.enum(["fault-power-off", "fault-link-module"]);
+export const atmFaultSchema = z.enum([
+  "fault-power-off", "fault-link-module", "fault-cash-empty", "fault-receipts-empty",
+]);
 export type AtmFault = z.infer<typeof atmFaultSchema>;
 
 export const resetEquipmentSchema = z.strictObject({
@@ -23,9 +25,9 @@ const engineerSchema = z.object({
   spareLinkModules: z.number().int().nonnegative(),
 });
 
-const bankSchema = bankBranchSchema.omit({ atmStatus: true }).extend({
+const bankSchema = bankBranchSchema.omit({ atmStatus: true, atmReport: true }).extend({
   kind: z.literal("bank"),
-  atm: z.strictObject({ id: pilotId, symptom: z.string().min(1), initialFault: atmFaultSchema }),
+  atm: z.strictObject({ id: pilotId, symptom: z.string().min(1), initialFault: atmFaultSchema.optional() }),
 });
 
 const locationDefinition = z.discriminatedUnion("kind", [

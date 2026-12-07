@@ -212,8 +212,8 @@ test("SSD-005 carries live audio and text during the detour and isolates the loc
     await expect(page.getByRole("alert")).toHaveText("Замена модуля не устранит сбой питания.");
     await button(page, "Включить питание").click();
     await button(page, "Запустить контрольную проверку").click();
-    await expect(second.getByLabel("Банкомат на карте")).toHaveText("Банкомат в работе");
-    await expect(page.getByLabel("Банкомат на карте")).toHaveText("Банкомат в работе");
+    await expect(second.getByLabel("Отделение банка: Банкомат в работе", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Отделение банка: Банкомат в работе", { exact: true })).toBeVisible();
     await button(page, "Завершить звонок").click();
     await expect(callState(second)).toHaveText("Звонок завершён");
     const journalResponse = await request.get(journalPath, { headers: organizerHeaders });

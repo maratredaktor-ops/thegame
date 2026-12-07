@@ -72,7 +72,7 @@ export function createQuarter(
   function locationState() {
     if (!pilot) return {};
     const supplyLocations = supplies!.locations();
-    const publicBanks = banks.map(({ atm, ...bank }) => ({ ...bank, atmStatus: atms.get(atm.id)!.status() }));
+    const publicBanks = banks.map(({ atm, ...bank }) => ({ ...bank, ...atms.get(atm.id)!.publicStatus() }));
     const locations: Location[] = [...publicBanks, ...supplyLocations];
     for (const location of pilot.locations) {
       if (location.kind === "parking") {

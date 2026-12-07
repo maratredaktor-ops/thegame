@@ -46,16 +46,48 @@ test("two browsers see the expanded city and only the repaired northern ATM swit
     expect(snapshot?.locations?.filter(({ kind }) => kind === "bank")).toHaveLength(10);
     expect(snapshot?.mapArt).toBe("bank-crossing");
 
+    const pin = (tab: Page, branch: string, working = false) => tab.getByLabel(
+      branch + (working ? ": Банкомат в работе" : ": Банкомат неисправен"), { exact: true },
+    );
+    const balloon = (tab: Page) => tab.locator(".map-atms").getByRole("status");
+    for (const tab of [page, observer]) {
+      await expect(tab.locator(".map-atm-pin")).toHaveCount(10);
+      await expect(pin(tab, "Центральное отделение", true).locator(".map-atm-pin__shape"))
+        .toHaveCSS("background-color", "rgb(22, 120, 76)");
+    }
+    const northernPin = pin(page, "Северное отделение");
+    await expect(northernPin.locator(".map-atm-pin__shape")).toHaveCSS("background-color", "rgb(189, 51, 72)");
+    const cityRevision = await page.getByLabel("Ревизия").innerText();
+    for (const [branch, report] of [
+      ["Северное отделение", "Офлайн. Возможна проблема с питанием или связью."],
+      ["Садовое отделение", "Офлайн. Возможна проблема с питанием или связью."],
+      ["Восточное отделение", "Закончились купюры"],
+      ["Речное отделение", "Закончились чеки"],
+    ]) {
+      await pin(page, branch).click();
+      await expect(balloon(page)).toContainText(branch);
+      await expect(balloon(page)).toContainText(report);
+    }
+    await expect(page.getByLabel("Ревизия")).toHaveText(cityRevision);
+    const markersPath = test.info().outputPath("atm-markers.png");
+    await page.locator(".map").screenshot({ path: markersPath });
+    await test.info().attach("Геометки банкоматов", { path: markersPath, contentType: "image/png" });
+    await page.keyboard.press("Escape");
+    await expect(balloon(page)).toHaveCount(0);
+
     const canvas = page.locator(".map-stage canvas");
     await expect.poll(() => [...artwork].sort()).toEqual(["bank.webp", "ded-moroz.webp", "ground.webp", "spruce.webp", "van.webp"]);
     const fullMap = await canvas.screenshot();
+    const pinAtFit = await northernPin.boundingBox();
     await button(page, "Приблизить").click();
+    await expect.poll(() => northernPin.boundingBox()).not.toEqual(pinAtFit);
     let zoomed = fullMap;
     await expect.poll(async () => {
       zoomed = await canvas.screenshot();
       return zoomed.equals(fullMap);
     }).toBe(false);
     await button(page, "Показать весь квартал").click();
+    await expect.poll(() => northernPin.boundingBox()).toEqual(pinAtFit);
     await expect.poll(async () => (await canvas.screenshot()).equals(zoomed)).toBe(false);
     await test.info().attach("Зимний город 3×3", { body: fullMap, contentType: "image/png" });
 
@@ -122,11 +154,19 @@ test("two browsers see the expanded city and only the repaired northern ATM swit
     await button(observer, "Северное отделение").click();
     const status = (tab: Page) => tab.getByLabel("Статус выбранного банкомата");
     await expect(status(observer)).toHaveText("Банкомат неисправен");
+    await pin(observer, "Северное отделение").click();
+    await expect(balloon(observer)).toContainText("Офлайн");
     await button(page, "Открыть отделение").click({ timeout: 35_000 });
     await expect(page.getByRole("heading", { name: "Северное отделение" })).toBeVisible();
     await button(page, "Включить питание").click();
     await button(page, "Запустить контрольную проверку").click();
     await expect(status(observer)).toHaveText("Банкомат в работе");
+    for (const tab of [page, observer]) {
+      await expect(pin(tab, "Северное отделение", true).locator(".map-atm-pin__shape"))
+        .toHaveCSS("background-color", "rgb(22, 120, 76)");
+      await expect(pin(tab, "Станционное отделение")).toBeVisible();
+    }
+    await expect(balloon(observer)).toHaveCount(0);
     await button(observer, "Станционное отделение").click();
     await expect(status(observer)).toHaveText("Банкомат неисправен");
     await expect(button(observer, "АЗС")).toHaveCount(1);

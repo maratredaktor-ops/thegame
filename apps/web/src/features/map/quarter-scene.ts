@@ -215,6 +215,7 @@ export class QuarterScene extends Phaser.Scene {
     private serverTimeOffset: number,
     private selectedId: string,
     private readonly onSelect: (id: string) => void,
+    private readonly onAtmPositions: (positions: ReadonlyMap<string, Point>) => void,
   ) {
     super("quarter");
   }
@@ -249,6 +250,7 @@ export class QuarterScene extends Phaser.Scene {
       if (Math.hypot(dx, dy) < 4) return;
       this.centered = false;
       camera.setScroll(drag.scrollX - dx / camera.zoom, drag.scrollY - dy / camera.zoom);
+      this.updateAtmPositions();
     });
     this.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
       if (drag && Math.hypot(pointer.x - drag.x, pointer.y - drag.y) < 4) {
@@ -268,7 +270,10 @@ export class QuarterScene extends Phaser.Scene {
       this.zoom(dy < 0 ? 1.12 : 1 / 1.12);
     });
 
-    const onResize = () => { if (this.centered) this.resetView(); };
+    const onResize = () => {
+      if (this.centered) this.resetView();
+      else this.updateAtmPositions();
+    };
     this.scale.on("resize", onResize);
     this.events.once("shutdown", () => {
       this.ready = false;
@@ -291,6 +296,7 @@ export class QuarterScene extends Phaser.Scene {
     const camera = this.cameras.main;
     const minimum = Math.min(0.22, this.fitZoom());
     camera.setZoom(Phaser.Math.Clamp(camera.zoom * factor, minimum, 1.6));
+    this.updateAtmPositions();
   }
 
   resetView() {
@@ -301,6 +307,25 @@ export class QuarterScene extends Phaser.Scene {
     const center = project(size.width / 2, size.depth / 2);
     camera.setZoom(this.fitZoom());
     camera.centerOn(center.x, center.y - 28);
+    this.updateAtmPositions();
+  }
+
+  private updateAtmPositions() {
+    const { width, height, scrollX, scrollY, zoom } = this.cameras.main;
+    const centerX = width / 2;
+    const centerY = height / 2;
+    const { bank, locations } = this.quarter;
+    const bankIds = new Set(locations?.flatMap((location) => location.kind === "bank" ? [location.mapEntityId] : [])
+      ?? (bank ? [bank.mapEntityId] : []));
+    const positions = new Map<string, Point>();
+    for (const entity of this.quarter.entities) {
+      if (entity.kind !== "building" || !bankIds.has(entity.id)) continue;
+      const roof = project(entity.x + entity.width / 2, entity.y + entity.depth / 2);
+      const x = centerX + (roof.x - scrollX - centerX) * zoom;
+      const y = centerY + (roof.y - walls[entity.style].height - scrollY - centerY) * zoom - 5;
+      if (x > 0 && x < width && y > 18 && y < height + 18) positions.set(entity.id, { x, y });
+    }
+    this.onAtmPositions(positions);
   }
 
   private fitZoom() {
