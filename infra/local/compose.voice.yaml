@@ -1,0 +1,10 @@
+name: thegame-voice-06
+
+services:
+  livekit:
+    image: livekit/livekit-server:v1.9.7
+    command: ["--config", "/etc/livekit.yaml"]
+    ports:
+      - "127.0.0.1:7880:7880"
+    volumes:
+      - ./livekit.local.yaml:/etc/livekit.yaml:ro

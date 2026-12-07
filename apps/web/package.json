@@ -2,5 +2,24 @@
   "name": "@sbs/web",
   "version": "0.0.0",
   "private": true,
-  "description": "Браузерный клиент: экраны, визуализация, ввод, звук и соединение с игровым сервером."
+  "type": "module",
+  "description": "Браузерный клиент: экраны, визуализация, ввод, звук и соединение с игровым сервером.",
+  "scripts": {
+    "dev": "vite --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --strictPort"
+  },
+  "dependencies": {
+    "@sbs/contracts": "workspace:*",
+    "livekit-client": "^2.26.2",
+    "phaser": "~3.90.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.4",
+    "vite": "^7.3.1"
+  }
 }

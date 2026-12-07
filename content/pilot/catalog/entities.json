@@ -1,0 +1,8 @@
+[
+  { "id": "service-van", "kind": "van", "label": "Служебный фургон" },
+  { "id": "road-barrier", "kind": "barrier", "label": "Дорожный барьер" },
+  {
+    "id": "ded-moroz-01", "kind": "pedestrian", "label": "Дед Мороз",
+    "arrivalGesture": { "kind": "wave", "targetId": "tree-01", "durationSeconds": 3 }
+  }
+]

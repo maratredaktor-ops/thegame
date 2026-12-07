@@ -1,0 +1,119 @@
+{
+  "nodes": [
+    { "id": "spawn-van", "label": "Восточный въезд", "x": 12, "y": 5.75 },
+    { "id": "bank-turn", "label": "Подъезд к банку", "x": 6.1, "y": 5.75 },
+    { "id": "bank-parking", "label": "Парковка банка", "x": 4.7, "y": 4.25 },
+    {"id": "spawn-a", "label": "Восточный въезд", "x": 12, "y": 6.85},
+    {"id": "engineer-turn", "label": "Основной перекрёсток", "x": 8.35, "y": 6.85},
+    {"id": "branch-01", "label": "Отделение банка", "x": 4.7, "y": 4.25},
+    {"id": "detour-corner", "label": "Северный объезд", "x": 8.35, "y": 4.45},
+    {"id": "spawn-b", "label": "Северный въезд", "x": 9.4, "y": 1.6},
+    {"id": "warehouse-01", "label": "Склад", "x": 6.1, "y": 4.55},
+    {"id": "office-01", "label": "Офис", "x": 11.6, "y": 5.05},
+    {"id": "spawn-c", "label": "Северный проезд", "x": 8.3, "y": 0.65},
+    {"id": "parking-01", "label": "Парковка", "x": 7.54, "y": 8.55},
+    {"id": "fuel-01", "label": "АЗС", "x": 6.6, "y": 10.45},
+    {"id": "wash-01", "label": "Автомойка", "x": 11.7, "y": 10.8},
+    {"id": "branch-02", "label": "Западное отделение банка", "x": 1.65, "y": 5.8}
+  ],
+  "edges": [
+    {
+      "id": "edge-van-open", "from": "spawn-van", "to": "bank-turn",
+      "durationSeconds": 14, "closable": true,
+      "geometry": [{ "x": 12, "y": 5.75 }, { "x": 6.1, "y": 5.75 }]
+    },
+    {
+      "id": "edge-van-blocked", "from": "bank-turn", "to": "bank-parking",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [
+        { "x": 6.1, "y": 5.75 }, { "x": 5.2, "y": 5.75 },
+        { "x": 4.7, "y": 5.25 }, { "x": 4.7, "y": 4.25 }
+      ]
+    },
+    {
+      "id": "edge-open", "from": "spawn-a", "to": "engineer-turn",
+      "durationSeconds": 14, "closable": true,
+      "geometry": [{"x": 12, "y": 6.85}, {"x": 8.35, "y": 6.85}]
+    },
+    {
+      "id": "edge-blocked", "from": "engineer-turn", "to": "branch-01",
+      "durationSeconds": 8, "closable": true,
+      "geometry": [{"x": 8.35, "y": 6.85}, {"x": 5.15, "y": 6.85}, {"x": 4.7, "y": 6.35}, {"x": 4.7, "y": 4.25}]
+    },
+    {
+      "id": "edge-detour-north", "from": "engineer-turn", "to": "detour-corner",
+      "durationSeconds": 5, "closable": true,
+      "geometry": [{"x": 8.35, "y": 6.85}, {"x": 8.35, "y": 4.45}]
+    },
+    {
+      "id": "edge-detour-bank", "from": "detour-corner", "to": "branch-01",
+      "durationSeconds": 8, "closable": true,
+      "geometry": [{"x": 8.35, "y": 4.45}, {"x": 5.1, "y": 4.45}, {"x": 4.7, "y": 4.25}]
+    },
+    {
+      "id": "edge-observer-in", "from": "spawn-b", "to": "detour-corner",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [{"x": 9.4, "y": 1.6}, {"x": 9.4, "y": 4.0}, {"x": 8.35, "y": 4.45}]
+    },
+    {
+      "id": "edge-bank-warehouse", "from": "branch-01", "to": "warehouse-01",
+      "durationSeconds": 4, "closable": true,
+      "geometry": [{"x": 4.7, "y": 4.25}, {"x": 5.1, "y": 4.45}, {"x": 6.1, "y": 4.55}]
+    },
+    {
+      "id": "edge-warehouse-office", "from": "warehouse-01", "to": "office-01",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [{"x": 6.1, "y": 4.55}, {"x": 8.35, "y": 4.45}, {"x": 10.75, "y": 4.45}, {"x": 11.6, "y": 5.05}]
+    },
+    {
+      "id": "edge-office-bank", "from": "office-01", "to": "branch-01",
+      "durationSeconds": 9, "closable": true,
+      "geometry": [{"x": 11.6, "y": 5.05}, {"x": 10.75, "y": 4.45}, {"x": 8.35, "y": 4.45}, {"x": 5.1, "y": 4.45}, {"x": 4.7, "y": 4.25}]
+    },
+    {
+      "id": "edge-observer-c-in", "from": "spawn-c", "to": "detour-corner",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [{"x": 8.3, "y": 0.65}, {"x": 8.3, "y": 4.0}, {"x": 8.35, "y": 4.45}]
+    },
+    {
+      "id": "edge-detour-turn", "from": "detour-corner", "to": "engineer-turn",
+      "durationSeconds": 5, "closable": true,
+      "geometry": [{"x": 8.35, "y": 4.45}, {"x": 8.35, "y": 6.85}]
+    },
+    {
+      "id": "edge-bank-detour", "from": "branch-01", "to": "detour-corner",
+      "durationSeconds": 8, "closable": true,
+      "geometry": [{"x": 4.7, "y": 4.25}, {"x": 5.1, "y": 4.45}, {"x": 8.35, "y": 4.45}]
+    },
+    {
+      "id": "edge-turn-parking", "from": "engineer-turn", "to": "parking-01",
+      "durationSeconds": 5, "closable": true,
+      "geometry": [{"x": 8.35, "y": 6.85}, {"x": 8.35, "y": 8.55}, {"x": 7.54, "y": 8.55}]
+    },
+    {
+      "id": "edge-parking-fuel", "from": "parking-01", "to": "fuel-01",
+      "durationSeconds": 5, "closable": true,
+      "geometry": [{"x": 7.54, "y": 8.55}, {"x": 7.54, "y": 10.45}, {"x": 6.6, "y": 10.45}]
+    },
+    {
+      "id": "edge-fuel-wash", "from": "fuel-01", "to": "wash-01",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [{"x": 6.6, "y": 10.45}, {"x": 8.35, "y": 10.45}, {"x": 10.1, "y": 10.8}, {"x": 11.7, "y": 10.8}]
+    },
+    {
+      "id": "edge-wash-turn", "from": "wash-01", "to": "engineer-turn",
+      "durationSeconds": 8, "closable": true,
+      "geometry": [{"x": 11.7, "y": 10.8}, {"x": 8.35, "y": 10.8}, {"x": 8.35, "y": 6.85}]
+    },
+    {
+      "id": "edge-bank-west", "from": "branch-01", "to": "branch-02",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [{"x": 4.7, "y": 4.25}, {"x": 4.7, "y": 5.75}, {"x": 1.65, "y": 5.8}]
+    },
+    {
+      "id": "edge-west-bank", "from": "branch-02", "to": "branch-01",
+      "durationSeconds": 6, "closable": true,
+      "geometry": [{"x": 1.65, "y": 5.8}, {"x": 4.7, "y": 5.75}, {"x": 4.7, "y": 4.25}]
+    }
+  ]
+}

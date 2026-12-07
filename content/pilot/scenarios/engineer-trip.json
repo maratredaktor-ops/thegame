@@ -1,0 +1,143 @@
+{
+  "locations": [
+    {
+      "kind": "bank",
+      "id": "branch-01",
+      "mapEntityId": "bank-01",
+      "label": "Отделение банка",
+      "address": "Зимний квартал, ул. Снежная, 1",
+      "atm": {
+        "id": "atm-01",
+        "symptom": "Банкомат не обслуживает клиентов.",
+        "initialFault": "fault-power-off"
+      }
+    },
+    {
+      "kind": "warehouse",
+      "id": "warehouse-01",
+      "mapEntityId": "building-warehouse",
+      "label": "Склад"
+    },
+    {
+      "kind": "office",
+      "id": "office-01",
+      "mapEntityId": "building-office",
+      "label": "Офис"
+    },
+    {
+      "kind": "parking",
+      "id": "parking-01",
+      "mapEntityId": "gate-parking",
+      "label": "Парковка",
+      "gateEdgeId": "edge-parking-fuel"
+    },
+    {
+      "kind": "fuel",
+      "id": "fuel-01",
+      "mapEntityId": "building-fuel",
+      "label": "АЗС"
+    },
+    {
+      "kind": "wash",
+      "id": "wash-01",
+      "mapEntityId": "building-wash",
+      "label": "Автомойка"
+    },
+    {
+      "kind": "bank",
+      "id": "branch-02",
+      "mapEntityId": "bank-02",
+      "label": "Западное отделение банка",
+      "address": "Зимний квартал, ул. Снежная, 2",
+      "atm": {
+        "id": "atm-02",
+        "symptom": "Банкомат не обслуживает клиентов.",
+        "initialFault": "fault-link-module"
+      }
+    }
+  ],
+  "vehicle": {
+    "fuel": 35,
+    "dirty": true
+  },
+  "supplies": {
+    "item": {
+      "id": "supply-kit",
+      "label": "Комплект расходников"
+    },
+    "initialStock": 3
+  },
+  "missions": [
+    {
+      "id": "mission-atm-before-opening",
+      "title": "Банкомат перед открытием",
+      "symptom": "Банкомат не обслуживает клиентов.",
+      "kit": [
+        {
+          "id": "multimeter",
+          "label": "Диагностический мультиметр"
+        },
+        {
+          "id": "power-cable",
+          "label": "Запасной кабель питания"
+        }
+      ]
+    }
+  ],
+  "engineers": [
+    {
+      "id": "engineer-a",
+      "label": "Инженер А",
+      "spawnNodeId": "spawn-a",
+      "missionIds": [
+        "mission-atm-before-opening"
+      ],
+      "spareLinkModules": 1
+    },
+    {
+      "id": "engineer-b",
+      "label": "Инженер Б",
+      "spawnNodeId": "spawn-b",
+      "missionIds": [],
+      "spareLinkModules": 0
+    },
+    {
+      "id": "engineer-c",
+      "label": "Инженер В",
+      "spawnNodeId": "spawn-c",
+      "missionIds": [],
+      "spareLinkModules": 0
+    }
+  ],
+  "events": [
+    {
+      "id": "event-accident-01",
+      "reason": "Авария на подъезде к банку",
+      "edgeIds": [
+        "edge-blocked"
+      ],
+      "durationSeconds": 32,
+      "effect": "blocked"
+    },
+    {
+      "id": "event-no-detour-01",
+      "reason": "Подъезды к банку перекрыты",
+      "edgeIds": [
+        "edge-blocked",
+        "edge-detour-north"
+      ],
+      "durationSeconds": 22,
+      "effect": "blocked"
+    },
+    {
+      "id": "event-delivery-delay-01",
+      "reason": "Разгрузка на выезде с парковки",
+      "edgeIds": [
+        "edge-parking-fuel"
+      ],
+      "durationSeconds": 35,
+      "effect": "delayed",
+      "extraSeconds": 6
+    }
+  ]
+}

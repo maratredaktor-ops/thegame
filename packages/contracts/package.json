@@ -2,5 +2,10 @@
   "name": "@sbs/contracts",
   "version": "0.0.0",
   "private": true,
-  "description": "Схемы публичных команд, ответов, снимков состояния и событий, а также производные TypeScript-типы."
+  "type": "module",
+  "description": "Схемы публичных команд, ответов, снимков состояния и событий, а также производные TypeScript-типы.",
+  "exports": "./src/world.ts",
+  "dependencies": {
+    "zod": "^4.1.12"
+  }
 }

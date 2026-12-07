@@ -1,0 +1,46 @@
+{
+  "nodes": [
+    { "id": "fair-walk-start", "label": "Ярмарка", "x": 3.5, "y": 9.1 },
+    { "id": "kiosk-back", "label": "Тротуар за киоском", "x": 1.15, "y": 8.15 },
+    { "id": "crossing-south", "label": "Южная сторона перехода", "x": 7.02, "y": 7.66 },
+    { "id": "crossing-north", "label": "Северная сторона перехода", "x": 7.02, "y": 4.93 },
+    { "id": "tree-01", "label": "Новогодняя ёлка", "x": 6.7, "y": 3.85 }
+  ],
+  "edges": [
+    {
+      "id": "edge-fair-passage", "from": "fair-walk-start", "to": "kiosk-back",
+      "durationSeconds": 4,
+      "geometry": [
+        { "x": 3.5, "y": 9.1 }, { "x": 3.42, "y": 8.24 },
+        { "x": 2.7, "y": 8.33 }, { "x": 2.1, "y": 8.33 }, { "x": 1.15, "y": 8.15 }
+      ]
+    },
+    {
+      "id": "edge-crossing-approach", "from": "kiosk-back", "to": "crossing-south",
+      "durationSeconds": 4,
+      "geometry": [{ "x": 1.15, "y": 8.15 }, { "x": 1.23, "y": 7.69 }, { "x": 7.02, "y": 7.66 }]
+    },
+    {
+      "id": "edge-cross-01", "from": "crossing-south", "to": "crossing-north",
+      "durationSeconds": 3, "signalId": "signal-01",
+      "geometry": [{ "x": 7.02, "y": 7.66 }, { "x": 7.02, "y": 4.93 }]
+    },
+    {
+      "id": "edge-tree-walk", "from": "crossing-north", "to": "tree-01",
+      "durationSeconds": 2,
+      "geometry": [{ "x": 7.02, "y": 4.93 }, { "x": 6.7, "y": 3.85 }]
+    }
+  ],
+  "signals": [
+    {
+      "id": "signal-01", "label": "Пешеходный светофор", "x": 6.48, "y": 7.82,
+      "phases": [
+        { "durationSeconds": 12, "allowPedestrians": false },
+        { "durationSeconds": 6, "allowPedestrians": true }
+      ]
+    }
+  ],
+  "initialPedestrians": [
+    { "id": "ded-moroz-01", "catalogId": "ded-moroz-01", "nodeId": "fair-walk-start" }
+  ]
+}
