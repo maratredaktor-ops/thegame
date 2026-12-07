@@ -18,7 +18,7 @@ async function enter(page: Page, origin: string, code: string) {
   await button(page, "Войти").click();
 }
 
-async function mapPixels(page: Page, size: WorldSnapshot["size"], point: MapPoint, offset: MapPoint, rgb: number[]) {
+async function mapPixels(page: Page, size: WorldSnapshot["size"], point: MapPoint, offset: MapPoint, subject: "tree" | "van") {
   return page.locator(".map-stage canvas").evaluate((element, args) => {
     if (!(element instanceof HTMLCanvasElement)) throw new Error("На странице нет карты");
     const context = element.getContext("2d");
@@ -28,13 +28,20 @@ async function mapPixels(page: Page, size: WorldSnapshot["size"], point: MapPoin
     const zoom = Math.min(width / (total * 64 + 82), height / (total * 32 + 105), 1);
     const x = width / 2 + ((args.point.x - args.point.y) * 64 - (args.size.width - args.size.depth) * 32 + args.offset.x) * zoom;
     const y = height / 2 + ((args.point.x + args.point.y) * 32 - total * 16 + 28 + args.offset.y) * zoom;
-    const pixels = context.getImageData(Math.round(x) - 2, Math.round(y) - 2, 5, 5).data;
+    const radius = args.subject === "tree" ? 2 : 5;
+    const pixels = context.getImageData(
+      Math.round(x) - radius, Math.round(y) - radius, 2 * radius + 1, 2 * radius + 1,
+    ).data;
     let matches = 0;
     for (let index = 0; index < pixels.length; index += 4) {
-      if (args.rgb.every((channel, shift) => Math.abs(pixels[index + shift] - channel) <= 2)) matches += 1;
+      const [red, green, blue] = pixels.subarray(index, index + 3);
+      const match = args.subject === "tree"
+        ? Math.abs(red - 36) <= 2 && Math.abs(green - 110) <= 2 && Math.abs(blue - 101) <= 2
+        : green - red > 18 && blue - red > 24 && red < 130;
+      if (match) matches += 1;
     }
     return matches;
-  }, { size, point, offset, rgb });
+  }, { size, point, offset, subject });
 }
 
 test("collect and deliver survive lost acknowledgements with one mutation and one journal event", async ({
@@ -110,7 +117,7 @@ test("collect and deliver survive lost acknowledgements with one mutation and on
     const tree = initial?.entities.find((entity) => entity.id === "tree-01");
     if (!initial || !tree) throw new Error("На карте нет ёлки");
     const { size } = initial;
-    await expect.poll(() => mapPixels(second, size, tree, { x: -15, y: -30 }, [36, 110, 101]), {
+    await expect.poll(() => mapPixels(second, size, tree, { x: -15, y: -30 }, "tree"), {
       message: "Склад не заслоняет нижнюю ветку ёлки",
     }).toBeGreaterThan(10);
 
@@ -119,8 +126,8 @@ test("collect and deliver survive lost acknowledgements with one mutation and on
         const view = [...observed].reverse().find((frame) => "engineers" in frame);
         const van = view?.engineers.find((engineer) => engineer.id === "engineer-a");
         return van?.travel.status === "arrived"
-          ? await mapPixels(second, size, van, { x: 0, y: -20 }, [203, 230, 231]) : 0;
-      }, { message: `Видна крыша фургона после прибытия. ${location}` }).toBeGreaterThan(10);
+          ? await mapPixels(second, size, van, { x: 0, y: -20 }, "van") : 0;
+      }, { message: `Виден фургон после прибытия. ${location}` }).toBeGreaterThan(20);
     }
     expect((await request.get(journalPath)).status()).toBe(401);
     expect((await page.request.get(journalPath)).status()).toBe(401);

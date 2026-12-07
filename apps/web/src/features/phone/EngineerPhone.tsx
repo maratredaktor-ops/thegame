@@ -74,6 +74,7 @@ export function EngineerPhone({
 }: PhoneProps) {
   const { travel, mission, cargo, vehicle, tools, selectedItem } = self;
   const bank = locations.find((location) => location.kind === "bank");
+  const office = locations.find((location) => location.kind === "office");
   const offer = travel.offer;
   const canChooseDestination = travel.status !== "moving" && travel.status !== "waiting";
   const items = [...tools ?? [], ...(cargo?.quantity ? [cargo] : [])];
@@ -123,14 +124,20 @@ export function EngineerPhone({
         <TripStatus travel={travel} serverTimeOffset={serverTimeOffset} />
         {travel.reason && <p className="road-reason" role="status">{travel.reason}</p>}
         {travel.status === "waiting" && !offer && <p>Проезда пока нет.</p>}
-        {canChooseDestination && locations.filter(({ id }) => id !== here?.id).map((location) => (
-          <button key={location.id} type="button" className="phone-button" disabled={!connected}
-            onClick={() => onCommand({ type: "destination.select", destinationId: location.id })}>
-            {location.kind === "bank" && location.id !== bank?.id
-              ? "Построить маршрут: " + location.label
-              : "Построить маршрут " + destinationLabels[location.kind]}
-          </button>
-        ))}
+        {canChooseDestination && (
+          <div className="destination-list">
+            {locations.filter(({ id }) => id !== here?.id).map((location) => {
+              const named = (location.kind === "bank" && location.id !== bank?.id) ||
+                (location.kind === "office" && location.id !== office?.id);
+              return (
+                <button key={location.id} type="button" className="phone-button" disabled={!connected}
+                  onClick={() => onCommand({ type: "destination.select", destinationId: location.id })}>
+                  {named ? "Построить маршрут: " + location.label : "Построить маршрут " + destinationLabels[location.kind]}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {offer && (
           <>
             <p>Прибытие по предложенному маршруту</p>

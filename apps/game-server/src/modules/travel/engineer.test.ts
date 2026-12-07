@@ -1,25 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
-import type { PlayerCommand } from "@sbs/contracts";
+import type { AtmAction, PlayerCommand } from "@sbs/contracts";
 import { loadEngineerPilot } from "../../content/engineer-trip";
 import { loadNavigationContent } from "../../content/navigation";
 import { loadQuarter } from "../../content/quarter";
+import { loadVoiceZones } from "../../content/voice-zones";
 import { createEngineerTravel } from "./engineer";
+import { findRoute } from "./route";
 import { createInvitations } from "../access/invitations";
 import { createQuarter } from "../world/quarter";
 
 const start = 10_000;
 const player = "engineer-a";
 
-async function fixture() {
-  const quarter = await loadQuarter();
-  const navigation = await loadNavigationContent(quarter.size);
-  const pilot = await loadEngineerPilot(navigation);
+async function fixture(city = false) {
+  const quarter = await loadQuarter(city);
+  const navigation = await loadNavigationContent(quarter.size, [], city);
+  const pilot = await loadEngineerPilot(navigation, [], city);
   const world = createQuarter(quarter, navigation, start, pilot);
   world.activateEngineer(player);
   world.activateEngineer("engineer-b");
-  return { world, pilot };
+  return { world, pilot, quarter, roads: navigation.roads };
 }
 
 type Game = Awaited<ReturnType<typeof fixture>>["world"];
@@ -189,4 +191,109 @@ test("delays stack and expire on the remaining path without restarting the curre
   assert.equal(blocked.status, "waiting");
   assert.equal(blocked.reason, "Закрыто");
   assert.equal(blocked.arrivesAt, undefined);
+});
+
+test("the city has a 3×3 street grid and connects every location, with public access to the shared services", async () => {
+  const { quarter, pilot, roads } = await fixture(true);
+  const crossings = quarter.entities.filter(({ kind }) => kind === "crossing");
+  const columns = [...new Set(crossings.map(({ x }) => x))];
+  const rows = [...new Set(crossings.map(({ y }) => y))];
+  assert.equal(columns.length, 3);
+  assert.equal(rows.length, 3);
+  for (const x of columns) {
+    for (const y of rows) assert.equal(crossings.filter((crossing) => crossing.x === x && crossing.y === y).length, 1);
+  }
+  const buildings = quarter.entities.filter((entity) => entity.kind === "building");
+  for (const [index, building] of buildings.entries()) {
+    for (const other of buildings.slice(index + 1)) {
+      const overlaps = building.x < other.x + other.width && other.x < building.x + building.width &&
+        building.y < other.y + other.depth && other.y < building.y + building.depth;
+      assert.equal(overlaps, false, `Пересечение зданий ${building.id} и ${other.id}`);
+    }
+  }
+  for (const [kind, count] of Object.entries({ bank: 10, warehouse: 1, office: 2, fuel: 1, wash: 1 })) {
+    assert.equal(pilot.locations.filter((location) => location.kind === kind).length, count);
+  }
+
+  for (const from of [...pilot.engineers.map(({ spawnNodeId }) => spawnNodeId), ...pilot.locations.map(({ id }) => id)]) {
+    for (const { id } of pilot.locations) {
+      assert.ok(findRoute(roads, from, id, new Set()), `Маршрут ${from} → ${id}`);
+    }
+  }
+
+  const gate = new Set(pilot.locations.flatMap((location) => location.kind === "parking" ? [location.gateEdgeId] : []));
+  for (const from of ["branch-03", "branch-10", "office-02"]) {
+    for (const service of ["fuel-01", "wash-01"]) assert.ok(findRoute(roads, from, service, gate));
+  }
+  assert.equal(findRoute(roads, "parking-01", "fuel-01", gate), undefined);
+
+  const closure = new Set(["edge-city-east-02", "edge-city-east-02-back"]);
+  const detour = findRoute(roads, "city-junction-02", "city-junction-03", closure);
+  assert.ok(detour);
+  assert.ok(detour.some(({ to }) => to === "city-junction-06"));
+  assert.ok(detour.every(({ id }) => !closure.has(id)));
+
+  const voice = await loadVoiceZones(quarter.size, true);
+  assert.equal(voice({ x: 8.3, y: 1.6 }), "Северный въезд");
+  assert.equal(voice({ x: 28, y: 25.5 }), "Вокзальная улица");
+});
+
+test("stock is shared, both office receipts are independent and each ATM keeps its own repair state", async () => {
+  const { world } = await fixture(true);
+  let now = start;
+  const state = () => world.snapshot(now, player);
+  const observer = () => world.snapshot(now, "engineer-b");
+  const quantity = (id: string) => observer().supplyLocations!.find((location) => location.id === id)?.quantity;
+  const workingAtms = () => observer().locations!.filter((location) =>
+    location.kind === "bank" && location.atmStatus === "working").map(({ id }) => id);
+
+  function drive(destinationId: string) {
+    const travel = go(world, { type: "destination.select", destinationId }, now);
+    now = travel.arrivesAt!;
+    world.advance(now);
+    assert.equal(state().self!.travel.status, "arrived");
+  }
+
+  function supply(type: "inventory.collect" | "inventory.deliver", locationId: string) {
+    return world.executePlayer(player, { type, locationId, itemId: "supply-kit", commandId: randomUUID() }, now).reply;
+  }
+
+  function repair(equipmentId: string, action: AtmAction) {
+    const { id, version } = state().self!.atm!;
+    assert.equal(id, equipmentId);
+    return world.executePlayer(player, {
+      type: "action.request", equipmentId, action, version, commandId: randomUUID(),
+    }, now).reply;
+  }
+
+  assert.equal(quantity("warehouse-01"), 3);
+  assert.equal(quantity("office-01"), 0);
+  assert.equal(quantity("office-02"), 0);
+  assert.equal(supply("inventory.deliver", "office-02").error, "supply_arrival_required");
+  drive("warehouse-01");
+  assert.ok(supply("inventory.collect", "warehouse-01").ok);
+  assert.ok(supply("inventory.collect", "warehouse-01").ok);
+  assert.equal(quantity("warehouse-01"), 1);
+
+  drive("office-02");
+  assert.equal(supply("inventory.deliver", "office-01").error, "supply_arrival_required");
+  assert.ok(supply("inventory.deliver", "office-02").ok);
+  assert.equal(quantity("office-01"), 0);
+  assert.equal(quantity("office-02"), 1);
+  assert.equal(state().self!.cargo!.quantity, 1);
+
+  drive("office-01");
+  assert.ok(supply("inventory.deliver", "office-01").ok);
+  assert.equal(quantity("office-01"), 1);
+  assert.equal(quantity("office-02"), 1);
+  assert.equal(state().self!.cargo!.quantity, 0);
+
+  drive("branch-03");
+  assert.ok(repair("atm-03", "restorePower").ok);
+  assert.ok(repair("atm-03", "runSelfTest").ok);
+  assert.deepEqual(workingAtms(), ["branch-03"]);
+  drive("branch-10");
+  assert.ok(repair("atm-10", "replaceLinkModule").ok);
+  assert.ok(repair("atm-10", "runSelfTest").ok);
+  assert.deepEqual(workingAtms(), ["branch-03", "branch-10"]);
 });

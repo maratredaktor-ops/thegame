@@ -1,9 +1,25 @@
 import { readFile } from "node:fs/promises";
 import { quarterSchema, worldId } from "@sbs/contracts";
 
-export async function loadQuarter() {
+const cityMapSchema = quarterSchema.omit({ worldId: true });
+
+export async function loadQuarter(cityMap = false) {
   const path = new URL("../../../../content/pilot/world/winter-pilot.json", import.meta.url);
   const quarter = quarterSchema.parse(JSON.parse(await readFile(path, "utf8")));
+  if (cityMap) {
+    const file = new URL("../../../../content/pilot/city/map.json", import.meta.url);
+    const city = cityMapSchema.parse(JSON.parse(await readFile(file, "utf8")));
+    quarter.name = city.name;
+    quarter.mapArt = city.mapArt;
+    quarter.size = city.size;
+    quarter.surfaces = [
+      ...city.surfaces.filter(({ kind }) => kind === "walkway"),
+      ...quarter.surfaces,
+      ...city.surfaces.filter(({ kind }) => kind !== "walkway"),
+    ];
+    quarter.laneMarkings.push(...city.laneMarkings);
+    quarter.entities.push(...city.entities);
+  }
   const { width, depth } = quarter.size;
 
   if (quarter.worldId !== worldId) {

@@ -62,9 +62,13 @@ export type EngineerPilot = z.infer<typeof pilotSchema>;
 export type BankDefinition = z.infer<typeof bankSchema>;
 export type LocationDefinition = z.infer<typeof locationDefinition>;
 
-export async function loadEngineerPilot(navigation: NavigationContent, participants: PilotParticipant[] = []): Promise<EngineerPilot> {
+export async function loadEngineerPilot(navigation: NavigationContent, participants: PilotParticipant[] = [], cityMap = false): Promise<EngineerPilot> {
   const file = new URL("../../../../content/pilot/scenarios/engineer-trip.json", import.meta.url);
   const pilot = pilotSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  if (cityMap) {
+    const extraLocations = new URL("../../../../content/pilot/city/locations.json", import.meta.url);
+    pilot.locations.push(...z.array(locationDefinition).parse(JSON.parse(await readFile(extraLocations, "utf8"))));
+  }
   pilot.engineers.push(...participants.map(({ id, label }) => ({
     id, label, spawnNodeId: participantSpawn(id), missionIds: [], spareLinkModules: 0,
   })));
@@ -77,7 +81,7 @@ export async function loadEngineerPilot(navigation: NavigationContent, participa
   if (!banks.length || !idsUnique(banks.map(({ atm }) => atm)) || !idsUnique(locations) ||
       new Set(locations.map(({ mapEntityId }) => mapEntityId)).size !== locations.length ||
       locations.filter(({ kind }) => kind === "warehouse").length !== 1 ||
-      locations.filter(({ kind }) => kind === "office").length !== 1 ||
+      !locations.some(({ kind }) => kind === "office") ||
       locations.some(({ id }) => !roads.nodes.has(id)) ||
       parking.some(({ id, gateEdgeId }) => roads.edges.get(gateEdgeId)?.from !== id) ||
       !idsUnique(pilot.missions) || !idsUnique(pilot.engineers) || !idsUnique(pilot.events) ||

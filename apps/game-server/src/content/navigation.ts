@@ -88,7 +88,7 @@ function indexGraph<Edge extends NavigationEdge>(
   return { nodes, edges, outgoing };
 }
 
-export async function loadNavigationContent(size: Quarter["size"], participants: PilotParticipant[] = []) {
+export async function loadNavigationContent(size: Quarter["size"], participants: PilotParticipant[] = [], cityMap = false) {
   const folder = new URL("../../../../content/pilot/", import.meta.url);
   const [roadsJson, pedestrianJson, catalogJson] = await Promise.all([
     readFile(new URL("world/road-graph.json", folder), "utf8"),
@@ -98,6 +98,11 @@ export async function loadNavigationContent(size: Quarter["size"], participants:
   const pedestrianData = pedestrianGraphSchema.parse(JSON.parse(pedestrianJson));
   const outside = (point: MapPoint) => point.x > size.width || point.y > size.depth;
   const roadData = roadSchema.parse(JSON.parse(roadsJson));
+  if (cityMap) {
+    const city = roadSchema.parse(JSON.parse(await readFile(new URL("city/roads.json", folder), "utf8")));
+    roadData.nodes.push(...city.nodes);
+    roadData.edges.push(...city.edges);
+  }
   if (participants.length) {
     const target = roadData.nodes.find(({ id }) => id === "detour-corner");
     if (!target) throw new Error("На графе отсутствует северный выезд");

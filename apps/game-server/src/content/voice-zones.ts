@@ -7,9 +7,13 @@ const zoneSchema = z.strictObject({
   width: z.number().positive(), depth: z.number().positive(),
 });
 
-export async function loadVoiceZones(size: { width: number; depth: number }) {
+export async function loadVoiceZones(size: { width: number; depth: number }, cityMap = false) {
   const file = new URL("../../../../content/pilot/scenarios/voice-zones.json", import.meta.url);
   const zones = z.array(zoneSchema).parse(JSON.parse(await readFile(file, "utf8")));
+  if (cityMap) {
+    const extraZones = new URL("../../../../content/pilot/city/voice-zones.json", import.meta.url);
+    zones.push(...z.array(zoneSchema).parse(JSON.parse(await readFile(extraZones, "utf8"))));
+  }
   if (new Set(zones.map(({ id }) => id)).size !== zones.length ||
       zones.some((zone, i) => zone.x + zone.width > size.width || zone.y + zone.depth > size.depth ||
         zones.slice(0, i).some((other) =>

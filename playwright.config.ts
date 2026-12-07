@@ -6,6 +6,7 @@ const engineerURL = "http://127.0.0.1:4174";
 const equipmentURL = "http://127.0.0.1:4175";
 const locationsURL = "http://127.0.0.1:4178";
 const inventoryURL = "http://127.0.0.1:4177";
+const cityURL = "http://127.0.0.1:4185";
 const trafficURL = "http://127.0.0.1:4182";
 const firefoxURL = "http://127.0.0.1:4183";
 const voiceURL = "http://127.0.0.1:4176";
@@ -19,9 +20,9 @@ const firefoxOptions = {
 };
 const voiceConfigured = !!(process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET);
 
-function servers(baseURL: string, serverPort: string) {
+function servers(baseURL: string, serverPort: string, worldEnv: Record<string, string> = {}) {
   const backendEnv: Record<string, string> = {
-    ORGANIZER_KEY: "mvp-01-e2e", GAME_SERVER_PORT: serverPort, GAME_SERVER_HOST: "127.0.0.1",
+    ORGANIZER_KEY: "mvp-01-e2e", GAME_SERVER_PORT: serverPort, GAME_SERVER_HOST: "127.0.0.1", ...worldEnv,
   };
   const frontendEnv: Record<string, string> = {
     WEB_PORT: new URL(baseURL).port, WEB_HOST: "127.0.0.1", GAME_SERVER_PORT: serverPort,
@@ -42,6 +43,7 @@ export default defineConfig({
   },
   projects: [
     { name: "quarter", testMatch: "**/quarter.spec.ts", use: { baseURL: quarterURL } },
+    { name: "city", testMatch: "**/city.spec.ts", use: { baseURL: cityURL } },
     { name: "traffic", testMatch: "**/traffic.spec.ts", use: { baseURL: trafficURL } },
     { name: "engineer", testMatch: "**/engineer.spec.ts", use: { baseURL: engineerURL } },
     { name: "equipment", testMatch: "**/equipment.spec.ts", use: { baseURL: equipmentURL } },
@@ -75,6 +77,7 @@ export default defineConfig({
     ...servers(quarterURL, "3301"), ...servers(engineerURL, "3302"), ...servers(equipmentURL, "3303"), ...servers(inventoryURL, "3305"),
     ...servers(locationsURL, "3318"),
     ...servers(trafficURL, "3322"),
+    ...servers(cityURL, "3326", { GAME_CITY_MAP: "1" }),
     ...(voiceConfigured ? servers(voiceURL, "3304") : []),
     ...(firefoxEnabled ? servers(firefoxURL, "3323") : []),
     ...(firefoxEnabled && voiceConfigured ? servers("http://127.0.0.1:4184", "3324") : []),

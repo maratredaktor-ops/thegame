@@ -6,6 +6,7 @@
   "packageManager": "pnpm@10.12.1",
   "scripts": {
     "dev": "pnpm --parallel --filter @sbs/web --filter @sbs/game-server dev",
+    "dev:city": "GAME_CITY_MAP=1 pnpm dev",
     "build": "pnpm --filter @sbs/web build",
     "typecheck": "tsc --noEmit",
     "test": "pnpm -r --if-present test",

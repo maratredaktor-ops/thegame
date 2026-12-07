@@ -22,6 +22,34 @@ const barrierButton = (page: Page) => page.getByRole("button", { name: "Доро
 const map = (page: Page) => page.locator(".map-stage canvas");
 
 type Stream = (WorldSnapshot | WorldChange)[];
+type SpriteDraw = { name: string; sourceX: number; sourceY: number };
+
+function observeSprites(page: Page) {
+  return page.addInitScript(() => {
+    const draws: SpriteDraw[] = [];
+    Object.defineProperty(globalThis, "spriteDraws", { value: draws });
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (source, ...args: number[]) {
+      if (source instanceof HTMLImageElement && args.length === 8) {
+        const [sourceX, sourceY, width, height] = args;
+        const name = width === 112 && height === 128 ? "ded-moroz"
+          : width === 303 && (height === 234 || height === 264) ? "van" : undefined;
+        if (name) {
+          if (draws.length === 120) draws.shift();
+          draws.push({ name, sourceX, sourceY });
+        }
+      }
+      Reflect.apply(draw, this, [source, ...args]);
+    };
+  });
+}
+
+function spriteDraws(page: Page, name: string) {
+  return page.evaluate((actor) => {
+    const { spriteDraws } = globalThis as typeof globalThis & { spriteDraws: SpriteDraw[] };
+    return spriteDraws.filter(({ name }) => name === actor);
+  }, name);
+}
 
 function observe(page: Page) {
   const messages: Stream = [];
@@ -46,20 +74,31 @@ async function enter(page: Page, baseURL: string) {
   await page.getByRole("button", { name: "Войти", exact: true }).click();
 }
 
-function pedestrianPixels(page: Page) {
-  return map(page).evaluate((element) => {
+function pedestrianPixels(page: Page, size: WorldSnapshot["size"]) {
+  return map(page).evaluate((element, { size, path }) => {
     if (!(element instanceof HTMLCanvasElement)) throw new Error("На странице нет карты");
     const context = element.getContext("2d");
     if (!context) throw new Error("Карта не отрисована");
-    const pixels = context.getImageData(0, 0, element.width, element.height).data;
+    const total = size.width + size.depth;
+    const zoom = Math.min(element.width / (total * 64 + 82), element.height / (total * 32 + 105), 1);
+    const points = path.map(({ x, y }) => ({
+      x: element.width / 2 + ((x - y) * 64 - (size.width - size.depth) * 32) * zoom,
+      y: element.height / 2 + ((x + y) * 32 - total * 16 + 28) * zoom,
+    }));
+    const left = Math.floor(Math.min(...points.map(({ x }) => x)) - 30 * zoom);
+    const top = Math.floor(Math.min(...points.map(({ y }) => y)) - 58 * zoom);
+    const width = Math.ceil(Math.max(...points.map(({ x }) => x)) + 30 * zoom) - left;
+    const height = Math.ceil(Math.max(...points.map(({ y }) => y)) + 8 * zoom) - top;
+    const pixels = context.getImageData(left, top, width, height).data;
     let count = 0;
     for (let index = 0; index < pixels.length; index += 4) {
-      const cloak = pixels[index] === 177 && pixels[index + 1] === 54 && pixels[index + 2] === 74;
-      const hat = pixels[index] === 195 && pixels[index + 1] === 71 && pixels[index + 2] === 85;
-      if (cloak || hat) count += 1;
+      const red = pixels[index];
+      const green = pixels[index + 1];
+      const blue = pixels[index + 2];
+      if (red > 170 && green < 80 && blue < 95) count += 1;
     }
     return count;
-  });
+  }, { size, path: passage.geometry });
 }
 
 test("SSD-006 joins the van, barrier, pedestrian crossing and lamp in one world", async ({ page, browser, request, baseURL }) => {
@@ -82,6 +121,7 @@ test("SSD-006 joins the van, barrier, pedestrian crossing and lamp in one world"
     const late = await lateSession.newPage();
     const pages = [page, second, late];
     const streams = pages.map(observe);
+    await observeSprites(page);
     await Promise.all([enter(page, baseURL), enter(second, baseURL)]);
     await expect(revision(page)).toBeVisible();
     const initial = Number(await revision(page).textContent());
@@ -124,7 +164,11 @@ test("SSD-006 joins the van, barrier, pedestrian crossing and lamp in one world"
       await vanButton(tab).click();
       await expect(vanStatus(tab)).toHaveText("На стоянке");
     }
-    await expect.poll(() => pedestrianPixels(page)).toBeGreaterThan(0);
+    await expect.poll(() => spriteDraws(page, "van").then((draws) => draws.length), {
+      message: "Первый кадр фургона на стоянке отрисован из атласа",
+    }).toBeGreaterThan(0);
+    const fairPixels = () => pedestrianPixels(page, initialSnapshot.size);
+    await expect.poll(fairPixels).toBeGreaterThan(0);
 
     const approachMs = (passage.durationSeconds + approach.durationSeconds) * 1000;
     await expect.poll(() => {
@@ -142,16 +186,20 @@ test("SSD-006 joins the van, barrier, pedestrian crossing and lamp in one world"
     expect(move.revision).toBe(initial + 2);
     expect(pedestrianMove.revision).toBe(move.revision + 1);
 
-    await expect.poll(() => pedestrianPixels(page), {
+    await expect.poll(fairPixels, {
       timeout: passage.durationSeconds * 1000,
       intervals: [50, 80],
       message: "Деда Мороза закрывает киоск",
     }).toBe(0);
-    await expect.poll(() => pedestrianPixels(page), {
+    await expect.poll(fairPixels, {
       timeout: passage.durationSeconds * 1000,
       intervals: [80, 120],
       message: "Дед Мороз выходит с другой стороны киоска",
     }).toBeGreaterThan(0);
+    await expect.poll(async () => new Set((await spriteDraws(page, "ded-moroz"))
+      .filter(({ sourceY }) => sourceY === 0 || sourceY === 256).map(({ sourceX }) => sourceX)).size, {
+      message: "При ходьбе используются разные позы",
+    }).toBeGreaterThan(1);
 
     for (const tab of [page, second]) {
       await expect(vanStatus(tab)).toHaveText("В пути");
@@ -192,6 +240,11 @@ test("SSD-006 joins the van, barrier, pedestrian crossing and lamp in one world"
     }
 
     await expect(pedestrianStatus(page)).toHaveText("Ждёт зелёного сигнала", { timeout: approachMs + 3000 });
+    await expect.poll(async () => {
+      const last = (await spriteDraws(page, "ded-moroz")).slice(-14);
+      return last.length === 14 && last.every(({ sourceX, sourceY }) =>
+        sourceX === 0 && sourceY === last[0].sourceY);
+    }, { message: "На красном отображается неподвижная поза" }).toBe(true);
     for (const [index, tab] of [page, second].entries()) {
       await expect(pedestrianStatus(tab)).toHaveText("Дошёл до цели", { timeout: redWindow + 8000 });
       const motion = traffic(streams[index], "ded-moroz-01");
@@ -223,8 +276,10 @@ test("SSD-006 joins the van, barrier, pedestrian crossing and lamp in one world"
     }
 
     const arrivalFrame = traffic(streams[0], "ded-moroz-01").at(-1)!;
-    const waveBefore = await canvas.screenshot();
-    await expect.poll(async () => (await canvas.screenshot()).equals(waveBefore), { timeout: 2000 }).toBe(false);
+    await expect.poll(async () => new Set((await spriteDraws(page, "ded-moroz"))
+      .filter(({ sourceY }) => sourceY === 128 || sourceY === 384).map(({ sourceX }) => sourceX)).size, {
+      message: "У ёлки Дед Мороз машет рукой", timeout: 2000,
+    }).toBeGreaterThan(1);
     await expect(revision(page)).toHaveText(String(arrivalFrame.revision));
 
     for (const [index, tab] of pages.entries()) {

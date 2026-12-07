@@ -94,6 +94,7 @@ export const worldEntitySchema = z.discriminatedUnion("kind", [
 export const quarterSchema = z.object({
   worldId: id,
   name: z.string().min(1),
+  mapArt: z.literal("bank-crossing").optional(),
   size: z.object({ width: z.number().positive(), depth: z.number().positive() }),
   surfaces: z.array(footprint.extend({
     kind: z.enum(["walkway", "road", "square"]),

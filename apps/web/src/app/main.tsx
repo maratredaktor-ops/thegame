@@ -236,6 +236,13 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
                         {selected.lit ? "Включён" : "Выключен"}
                       </output>
                     )}
+                    {self && selectedLocation && selectedLocation.id !== here?.id &&
+                        self.travel.status !== "moving" && self.travel.status !== "waiting" && (
+                      <button type="button" className="phone-button" disabled={!connected} onClick={() => {
+                        send({ type: "destination.select", destinationId: selectedLocation.id });
+                        setPanel("phone");
+                      }}>Построить маршрут сюда</button>
+                    )}
                     {(selected.kind === "van" || selected.kind === "pedestrian") && <TravelerDetails traveler={selected} />}
                     {selected.kind === "barrier" && (
                       <output className="traffic-status" aria-label="Перекрытые участки">

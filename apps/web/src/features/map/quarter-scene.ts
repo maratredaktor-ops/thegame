@@ -1,26 +1,25 @@
 import Phaser from "phaser";
 import { samplePolyline, signalPhaseAt } from "@sbs/contracts";
 import type { EngineerMarker, Pedestrian, PedestrianSignal, RoadBarrier, Van, WorldEntity, WorldSnapshot } from "@sbs/contracts";
+import {
+  loadActorSprites, pedestrianFrame, pedestrianOriginY, pedestrianTexture, prepareVanSprite, vanFrame, vanTexture,
+} from "./actor-sprites";
+import {
+  loadBankCrossing, prepareBankCrossing, spruceTexture, texturedBankId, texturedSpruceId,
+} from "./bank-crossing-art";
+import { corners, project } from "./map-geometry";
+import type { Footprint, Point } from "./map-geometry";
 
-type Point = { x: number; y: number };
-type Footprint = Point & { width: number; depth: number };
 type Graphics = Phaser.GameObjects.Graphics;
 type SceneEntity = WorldEntity | EngineerMarker;
 type HitArea = { id: string; shape: Phaser.Geom.Rectangle };
 
-const project = (x: number, y: number): Point => ({ x: (x - y) * 64, y: (x + y) * 32 });
 const surfaceColor = { walkway: 0x9caec0, road: 0x44566b, square: 0xb7c9d6 };
 const walls = {
   bank: { side: 0x28616a, front: 0x347880, edge: 0x174852, height: 83 },
   house: { side: 0x725965, front: 0x966d72, edge: 0x563e51, height: 72 },
   kiosk: { side: 0x77394b, front: 0x9d5260, edge: 0x5c3040, height: 55 },
 };
-
-function corners({ x, y, width, depth }: Footprint, rise = 0) {
-  return [
-    project(x, y), project(x + width, y), project(x + width, y + depth), project(x, y + depth),
-  ].map((point) => ({ x: point.x, y: point.y - rise }));
-}
 
 function polygon(graphics: Graphics, points: Point[], color: number, alpha = 1) {
   graphics.fillStyle(color, alpha).fillPoints(points, true);
@@ -200,7 +199,11 @@ function depthOf(entity: SceneEntity) {
 
 export class QuarterScene extends Phaser.Scene {
   private ground!: Graphics;
+  private markings!: Graphics;
   private graphics!: Graphics;
+  private entityGraphics = new Map<string, Graphics>();
+  private entityImages = new Map<string, Phaser.GameObjects.Image>();
+  private bankCrossing: ReturnType<typeof prepareBankCrossing>;
   private animating = false;
   private nextSignalChange = Infinity;
   private hitAreas: HitArea[] = [];
@@ -216,9 +219,19 @@ export class QuarterScene extends Phaser.Scene {
     super("quarter");
   }
 
+  preload() {
+    loadActorSprites(this);
+    if (this.quarter.mapArt === "bank-crossing") loadBankCrossing(this);
+  }
+
   create() {
     this.ground = this.add.graphics();
-    this.graphics = this.add.graphics();
+    this.markings = this.add.graphics().setDepth(2);
+    this.graphics = this.add.graphics().setDepth(3);
+    prepareVanSprite(this);
+    if (this.quarter.mapArt === "bank-crossing") {
+      this.bankCrossing = prepareBankCrossing(this, this.quarter, walls.bank.height);
+    }
     this.ready = true;
     this.draw();
     this.resetView();
@@ -259,6 +272,8 @@ export class QuarterScene extends Phaser.Scene {
     this.scale.on("resize", onResize);
     this.events.once("shutdown", () => {
       this.ready = false;
+      this.entityGraphics.clear();
+      this.entityImages.clear();
       this.scale.off("resize", onResize);
     });
   }
@@ -274,7 +289,8 @@ export class QuarterScene extends Phaser.Scene {
     if (!this.ready) return;
     this.centered = false;
     const camera = this.cameras.main;
-    camera.setZoom(Phaser.Math.Clamp(camera.zoom * factor, 0.22, 1.6));
+    const minimum = Math.min(0.22, this.fitZoom());
+    camera.setZoom(Phaser.Math.Clamp(camera.zoom * factor, minimum, 1.6));
   }
 
   resetView() {
@@ -283,9 +299,14 @@ export class QuarterScene extends Phaser.Scene {
     const camera = this.cameras.main;
     const size = this.quarter.size;
     const center = project(size.width / 2, size.depth / 2);
-    const total = size.width + size.depth;
-    camera.setZoom(Math.min(camera.width / (total * 64 + 82), camera.height / (total * 32 + 105), 1));
+    camera.setZoom(this.fitZoom());
     camera.centerOn(center.x, center.y - 28);
+  }
+
+  private fitZoom() {
+    const { width, depth } = this.quarter.size;
+    const camera = this.cameras.main;
+    return Math.min(camera.width / ((width + depth) * 64 + 82), camera.height / ((width + depth) * 32 + 105), 1);
   }
 
   update() {
@@ -300,24 +321,26 @@ export class QuarterScene extends Phaser.Scene {
 
   private drawGround() {
     const { size, surfaces, laneMarkings, entities, closedEdges, roadEvents, self } = this.quarter;
-    const graphics = this.ground.clear();
+    const ground = this.ground.clear();
     const island = { x: 0, y: 0, ...size };
 
-    tile(graphics, island, 0x152637, -19);
-    for (let rise = -16; rise < 0; rise += 4) tile(graphics, island, 0x7794af, rise);
-    tile(graphics, island, 0xd8e6f1);
+    tile(ground, island, 0x152637, -19);
+    for (let rise = -16; rise < 0; rise += 4) tile(ground, island, 0x7794af, rise);
+    tile(ground, island, 0xd8e6f1);
 
     for (let x = 1; x < size.width; x += 1) {
       const start = project(x, 0);
       const end = project(x, size.depth);
-      graphics.lineStyle(1, 0xf4faff, 0.5).lineBetween(start.x, start.y, end.x, end.y);
+      ground.lineStyle(1, 0xf4faff, 0.5).lineBetween(start.x, start.y, end.x, end.y);
     }
     for (let y = 1; y < size.depth; y += 1) {
       const start = project(0, y);
       const end = project(size.width, y);
-      graphics.lineStyle(1, 0xf4faff, 0.5).lineBetween(start.x, start.y, end.x, end.y);
+      ground.lineStyle(1, 0xf4faff, 0.5).lineBetween(start.x, start.y, end.x, end.y);
     }
-    for (const surface of surfaces) tile(graphics, surface, surfaceColor[surface.kind]);
+    for (const surface of surfaces) tile(ground, surface, surfaceColor[surface.kind]);
+
+    const graphics = this.markings.clear();
     for (const marking of laneMarkings) tile(graphics, marking, 0xbcc9d4);
 
     for (const entity of entities) {
@@ -369,12 +392,13 @@ export class QuarterScene extends Phaser.Scene {
       return { ...entity, ...samplePolyline(geometry, (now - startsAt) / (endsAt - startsAt)) };
     });
     this.hitAreas = [];
-    const graphics = this.graphics.clear();
-
-    for (const entity of [...entities].sort((a, b) => depthOf(a) - depthOf(b))) {
-      const area = this.paintEntity(graphics, entity, now);
+    const graphics = this.graphics.clear().setDepth(entities.length * 2 + 5);
+    const sorted = entities.sort((a, b) => depthOf(a) - depthOf(b));
+    for (const [index, entity] of sorted.entries()) {
+      const area = this.paintLayeredEntity(entity, index * 2 + 3, now);
       this.hitAreas.push({ id: entity.id, shape: area });
     }
+    this.removeDepartedLayers(entities);
 
     const own = entities.find((entity) => entity.id === this.quarter.self?.playerId && entity.kind === "engineer");
     if (own) {
@@ -389,6 +413,62 @@ export class QuarterScene extends Phaser.Scene {
       const point = project(base.x, base.y);
       graphics.lineStyle(3, 0xffd27d, 0.95).strokeEllipse(point.x, point.y + 3, 38, 17);
     }
+  }
+
+  private removeDepartedLayers(entities: SceneEntity[]) {
+    const visibleIds = new Set(entities.map(({ id }) => id));
+    for (const layers of [this.entityGraphics, this.entityImages]) {
+      for (const [id, layer] of layers) {
+        if (visibleIds.has(id)) continue;
+        layer.destroy();
+        layers.delete(id);
+      }
+    }
+  }
+
+  private paintLayeredEntity(entity: SceneEntity, depth: number, now: number) {
+    let graphics = this.entityGraphics.get(entity.id);
+    if (!graphics) {
+      graphics = this.add.graphics();
+      this.entityGraphics.set(entity.id, graphics);
+    }
+    graphics.clear().setDepth(depth);
+    const { x, y } = project(entity.x, entity.y);
+    const bank = this.bankCrossing?.bank;
+    if (entity.id === texturedBankId && bank) {
+      this.artImage(entity.id, bank.key, depth).setPosition(bank.x, bank.y).setOrigin(0);
+      return new Phaser.Geom.Rectangle(bank.x, bank.y, bank.width, bank.height);
+    }
+    if (this.bankCrossing && entity.id === texturedSpruceId) {
+      graphics.fillStyle(0x24374a, 0.25).fillEllipse(x, y, 72, 22);
+      this.artImage(entity.id, spruceTexture, depth).setPosition(x, y + 3).setOrigin(0.5, 1).setScale(0.5);
+      return new Phaser.Geom.Rectangle(x - 40, y - 121, 80, 126);
+    }
+    if ((entity.kind === "van" || entity.kind === "engineer") && this.textures.exists(vanTexture)) {
+      graphics.fillStyle(0x1d2c3b, 0.38).fillEllipse(x, y + 3, 62, 24);
+      this.artImage(entity.id, vanTexture, depth, vanFrame(entity.heading))
+        .setPosition(x, y + 12).setOrigin(0.5, 1).setScale(0.27);
+      return new Phaser.Geom.Rectangle(x - 42, y - 62, 84, 79);
+    }
+    if (entity.kind === "pedestrian" && this.textures.exists(pedestrianTexture)) {
+      const { frame, flipX } = pedestrianFrame(entity, now);
+      graphics.fillStyle(0x26374a, 0.32).fillEllipse(x, y, 24, 9);
+      this.artImage(entity.id, pedestrianTexture, depth, frame)
+        .setPosition(x, y).setOrigin(0.5, pedestrianOriginY).setScale(0.5).setFlipX(flipX);
+      return new Phaser.Geom.Rectangle(x - 19, y - 55, 38, 60);
+    }
+    this.entityImages.get(entity.id)?.setVisible(false);
+    return this.paintEntity(graphics, entity, now);
+  }
+
+  private artImage(id: string, key: string, depth: number, frame?: string | number) {
+    let image = this.entityImages.get(id);
+    if (!image) {
+      image = this.add.image(0, 0, key, frame);
+      this.entityImages.set(id, image);
+    }
+    if (image.texture.key !== key || (frame !== undefined && image.frame.name !== frame)) image.setTexture(key, frame);
+    return image.setDepth(depth + 1).setVisible(true);
   }
 
   private paintEntity(graphics: Graphics, entity: SceneEntity, now: number) {

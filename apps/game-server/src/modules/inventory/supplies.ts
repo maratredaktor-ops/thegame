@@ -3,17 +3,18 @@ import type { EngineerPilot } from "../../content/engineer-trip";
 
 export function createSupplies(pilot: EngineerPilot, isAt: (playerId: string, locationId: string) => boolean | undefined) {
   const { item, initialStock } = pilot.supplies;
-  const warehouse = pilot.locations.find(({ kind }) => kind === "warehouse")!;
-  const office = pilot.locations.find(({ kind }) => kind === "office")!;
+  const warehouse = pilot.locations.find((location) => location.kind === "warehouse")!;
+  const offices = new Map(pilot.locations.filter((location) => location.kind === "office")
+    .map((office) => [office.id, office]));
   const cargo = new Map<string, number>();
+  const received = new Map<string, number>();
   let stock = initialStock;
-  let received = 0;
 
   return {
     locations(): SupplyLocation[] {
       return [
-        { ...warehouse, kind: "warehouse", quantity: stock },
-        { ...office, kind: "office", quantity: received },
+        { ...warehouse, quantity: stock },
+        ...Array.from(offices.values(), (office) => ({ ...office, quantity: received.get(office.id) ?? 0 })),
       ];
     },
 
@@ -23,8 +24,8 @@ export function createSupplies(pilot: EngineerPilot, isAt: (playerId: string, lo
 
     execute(playerId: string, command: InventoryCommand) {
       const collecting = command.type === "inventory.collect";
-      const location = collecting ? warehouse : office;
-      if (command.locationId !== location.id || command.itemId !== item.id) return "supply_action_unavailable";
+      const location = collecting ? warehouse : offices.get(command.locationId);
+      if (command.locationId !== location?.id || command.itemId !== item.id) return "supply_action_unavailable";
       if (!isAt(playerId, location.id)) return "supply_arrival_required";
 
       const carried = cargo.get(playerId) ?? 0;
@@ -34,7 +35,7 @@ export function createSupplies(pilot: EngineerPilot, isAt: (playerId: string, lo
         cargo.set(playerId, carried + 1);
       } else {
         if (!carried) return "cargo_missing";
-        received += 1;
+        received.set(location.id, (received.get(location.id) ?? 0) + 1);
         if (carried === 1) cargo.delete(playerId);
         else cargo.set(playerId, carried - 1);
       }

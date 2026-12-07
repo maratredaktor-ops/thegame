@@ -30,13 +30,14 @@ import type { OrganizerCommand, WorldUpdate } from "../modules/world/quarter";
 const sessionCookie = "sbs_session";
 
 export async function buildServer(
-  organizerKey: string, logger = false, trustLocalProxy = false, mediaConfig?: MediaConfig, pilotAcceptance = false,
+  organizerKey: string, logger = false, trustLocalProxy = false, mediaConfig?: MediaConfig,
+  { pilotAcceptance = false, cityMap = false } = {},
 ) {
   const organizer = createOrganizerAccess(organizerKey);
-  const quarter = await loadQuarter();
+  const quarter = await loadQuarter(cityMap);
   const participants = pilotAcceptance ? await loadPilotParticipants() : [];
-  const navigation = await loadNavigationContent(quarter.size, participants);
-  const pilot = await loadEngineerPilot(navigation, participants);
+  const navigation = await loadNavigationContent(quarter.size, participants, cityMap);
+  const pilot = await loadEngineerPilot(navigation, participants, cityMap);
   const { locations } = pilot;
   const equipmentIds = new Set(locations.flatMap((location) => location.kind === "bank" ? [location.atm.id] : []));
   if (locations.some((location) =>
@@ -54,7 +55,7 @@ export async function buildServer(
   const app = Fastify({ logger, trustProxy: trustLocalProxy ? "127.0.0.1" : false });
   const listeners = new Map<WebSocket, { token: string; playerId?: string; sessionId?: string; commsLink?: string }>();
   const commsSockets = new Map<string, WebSocket>();
-  const voiceZone = await loadVoiceZones(quarter.size);
+  const voiceZone = await loadVoiceZones(quarter.size, cityMap);
   const media = mediaConfig && createMediaRooms(mediaConfig, () => app.log.warn("Не удалось закрыть комнату LiveKit"));
   const communications = createCommunications({
     audioConfigured: !!media,
