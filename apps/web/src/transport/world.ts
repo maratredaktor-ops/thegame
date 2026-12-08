@@ -3,7 +3,7 @@ import {
   accessSessionPath, playerCommandResultSchema, playerSessionPath, sessionPath, snapshotRequestSchema,
   worldId, worldMessageSchema, worldStreamPath,
 } from "@sbs/contracts";
-import type { CommunicationCommand, CommunicationResult, CommunicationsState, PlayerCommand, PlayerCommandResult, WorldSnapshot } from "@sbs/contracts";
+import type { AtmStatus, CommunicationCommand, CommunicationResult, CommunicationsState, PlayerCommand, PlayerCommandResult, WorldSnapshot } from "@sbs/contracts";
 
 export type Connection = "connecting" | "online" | "recovering" | "reconnecting";
 type WithoutCommandId<Command> = Command extends { commandId: string } ? Omit<Command, "commandId"> : never;
@@ -13,6 +13,15 @@ export type CommunicationAction = WithoutCommandId<CommunicationCommand>;
 export interface SyncedQuarter {
   snapshot: WorldSnapshot;
   serverTimeOffset: number;
+}
+
+export interface AtmStatusChange {
+  bankId: string;
+  status: AtmStatus;
+}
+
+function banksIn(world: WorldSnapshot) {
+  return world.locations?.filter((location) => location.kind === "bank") ?? (world.bank ? [world.bank] : []);
 }
 
 export function checkSession(signal: AbortSignal) {
@@ -34,6 +43,7 @@ export function watchWorld(
   showResult: (result: PlayerCommandResult) => void,
   showCommunications: (state: CommunicationsState | undefined) => void,
   showCommunicationResult: (result: CommunicationResult) => void,
+  showAtmChanges: (changes: AtmStatusChange[], revision: number) => void,
 ) {
   let socket: WebSocket;
   let retry: number;
@@ -110,6 +120,7 @@ export function watchWorld(
       }
 
       if (message.type === "engineersChanged") {
+        const previousStatuses = new Map(banksIn(world).map((bank) => [bank.id, bank.atmStatus]));
         world = {
           ...world, revision: message.revision,
           engineers: message.engineers, roadEvents: message.roadEvents, self: message.self,
@@ -117,6 +128,10 @@ export function watchWorld(
           supplyLocations: message.supplyLocations ?? world.supplyLocations,
           locations: message.locations ?? world.locations,
         };
+        const changes = banksIn(world)
+          .filter((bank) => previousStatuses.has(bank.id) && previousStatuses.get(bank.id) !== bank.atmStatus)
+          .map(({ id: bankId, atmStatus: status }) => ({ bankId, status }));
+        if (changes.length) showAtmChanges(changes, message.revision);
       } else {
         const entities = new Map(world.entities.map((entity) => [entity.id, entity]));
         for (const entity of message.type === "entityChanged" ? [message.entity] : message.entities) {

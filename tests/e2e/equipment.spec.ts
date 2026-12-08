@@ -11,6 +11,9 @@ const action = (page: Page, name: string) => page.getByRole("button", { name, ex
 const check = "Запустить контрольную проверку";
 const replace = "Заменить модуль связи";
 
+type AtmEffectsLog = { pins: string[]; panel: string[]; notes: number };
+const atmEffects = (page: Page) => page.evaluate(() => (window as Window & { atmEffects?: AtmEffectsLog }).atmEffects);
+
 async function enter(page: Page, url: string, code: string) {
   await page.goto(url);
   await action(page, "Инженер").click();
@@ -38,6 +41,20 @@ test("two engineers diagnose both ATM faults and see a single confirmed repair",
     const competingTests: { version: number; send: () => void }[] = [];
     const received: string[] = [];
     for (const player of [page, second]) {
+      await player.addInitScript(() => {
+        const log: AtmEffectsLog = { pins: [], panel: [], notes: 0 };
+        Object.assign(window, { atmEffects: log });
+        document.addEventListener("animationstart", (event) => {
+          if (event.pseudoElement || !(event.target instanceof HTMLElement)) return;
+          const status = event.target.dataset.atmEffect;
+          if (status) (event.target.closest(".map-atm-pin") ? log.pins : log.panel).push(status);
+        });
+        const start = OscillatorNode.prototype.start;
+        OscillatorNode.prototype.start = function (when) {
+          log.notes += 1;
+          start.call(this, when);
+        };
+      });
       await player.routeWebSocket("**" + worldStreamPath, (browserSide) => {
         const serverSide = browserSide.connectToServer();
         browserSide.onMessage((frame) => {
@@ -84,10 +101,15 @@ test("two engineers diagnose both ATM faults and see a single confirmed repair",
     await expect(outcome(page)).toContainText("Питание включено");
     await expect(panelStatus(page)).toHaveText("Банкомат неисправен");
     await expect(mapStatus(second, "Банкомат неисправен")).toBeVisible();
+    for (const player of [page, second]) {
+      expect(await atmEffects(player)).toEqual({ pins: [], panel: [], notes: 0 });
+    }
     await action(page, check).click();
     await expect(outcome(page)).toHaveText("Контрольная проверка пройдена.");
     await expect(panelStatus(page)).toHaveText("Банкомат в работе");
     await expect(mapStatus(second, "Банкомат в работе")).toBeVisible();
+    await expect.poll(() => atmEffects(page)).toEqual({ pins: ["working"], panel: ["working"], notes: 6 });
+    await expect.poll(() => atmEffects(second)).toEqual({ pins: ["working"], panel: [], notes: 6 });
 
     await goToBank(second);
     await expect(panelStatus(second)).toHaveText("Банкомат в работе");
@@ -100,6 +122,12 @@ test("two engineers diagnose both ATM faults and see a single confirmed repair",
       await expect(panelStatus(player)).toHaveText("Банкомат неисправен");
       await expect(player.getByText(symptom)).toBeVisible();
     }
+    await expect.poll(() => atmEffects(page)).toEqual({
+      pins: ["working", "out_of_service"], panel: ["working", "out_of_service"], notes: 8,
+    });
+    await expect.poll(() => atmEffects(second)).toEqual({
+      pins: ["working", "out_of_service"], panel: ["out_of_service"], notes: 8,
+    });
     await action(second, "Проверить питание").click();
     await expect(outcome(second)).toHaveText("Питание в норме");
     await action(second, "Проверить антенну").click();
@@ -137,6 +165,16 @@ test("two engineers diagnose both ATM faults and see a single confirmed repair",
     ]);
     await expect(page.getByLabel("Ревизия")).toHaveText(await second.getByLabel("Ревизия").innerText());
     expect(received.every((frame) => !/fault-power-off|fault-link-module/.test(frame))).toBe(true);
+    await expect.poll(() => atmEffects(page)).toEqual({
+      pins: ["working", "out_of_service", "working"], panel: ["working", "out_of_service", "working"], notes: 14,
+    });
+    await expect.poll(() => atmEffects(second)).toEqual({
+      pins: ["working", "out_of_service", "working"], panel: ["out_of_service", "working"], notes: 14,
+    });
+    await second.reload();
+    await expect(mapStatus(second, "Банкомат в работе")).toBeVisible();
+    await expect(second.locator("[data-atm-effect]")).toHaveCount(0);
+    expect(await atmEffects(second)).toEqual({ pins: [], panel: [], notes: 0 });
   } finally {
     await secondSession.close();
   }

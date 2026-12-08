@@ -1,0 +1,72 @@
+.atm-panel-status {
+  position: relative;
+  display: inline-block;
+  padding: 3px 9px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: #ff9a9f;
+}
+.atm-panel-status[data-status="working"] { color: #98f5bf; }
+
+.atm-status-effect {
+  --atm-light: #ff675f;
+  position: absolute;
+  z-index: 1;
+  inset: 3px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 10px var(--atm-light), 0 0 17px var(--atm-light);
+  animation: atm-status-fault 440ms ease-out both;
+}
+.atm-panel-status .atm-status-effect { inset: -2px; }
+.atm-status-effect[data-atm-effect="working"] {
+  --atm-light: #83ffb7;
+  animation: atm-status-repair 780ms ease-out both;
+}
+.atm-status-effect[data-atm-effect="working"]::before,
+.atm-status-effect[data-atm-effect="working"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid #afffce;
+  border-radius: inherit;
+  box-shadow: 0 0 8px var(--atm-light);
+  animation: atm-status-ring 680ms ease-out both;
+}
+.atm-status-effect[data-atm-effect="working"]::after {
+  inset: -4px;
+  border-color: #ffefa6 transparent;
+  box-shadow: none;
+  animation: atm-status-arc 760ms ease-out both;
+}
+.atm-panel-status .atm-status-effect[data-atm-effect="working"]::after {
+  animation-name: atm-status-ring;
+}
+
+@keyframes atm-status-repair {
+  0% { opacity: 0; }
+  12% { opacity: .9; }
+  55% { opacity: .65; }
+  100% { opacity: 0; }
+}
+@keyframes atm-status-ring {
+  0% { opacity: 0; transform: scale(.8); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.7); }
+}
+@keyframes atm-status-arc {
+  0% { opacity: 0; transform: rotate(-45deg) scale(.8); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(160deg) scale(1.55); }
+}
+@keyframes atm-status-fault {
+  0% { opacity: 0; transform: scale(1.3); }
+  18% { opacity: .95; transform: scale(.93); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atm-status-effect[data-atm-effect] { animation: atm-status-repair 440ms ease-out both; }
+  .atm-status-effect[data-atm-effect="working"]::before,
+  .atm-status-effect[data-atm-effect="working"]::after { content: none; }
+}
