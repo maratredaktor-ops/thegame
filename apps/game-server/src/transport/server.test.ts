@@ -14,6 +14,88 @@ const key = "test-key";
 const endpoint = "/api/v1/worlds/winter-pilot/entities/lamp-01/commands";
 const command = { commandId: "lamp-on", type: "setState", lit: true };
 
+test("live city starts green and only shows connected players before scheduling repairable faults", { timeout: 5000 }, async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const interval = 120_000;
+  const app = await buildServer(key, false, false, undefined, {
+    cityMap: true, liveGame: { atmFaultIntervalMs: interval },
+  });
+  const sockets: WebSocket[] = [];
+  t.after(async () => {
+    sockets.forEach((socket) => socket.terminate());
+    await app.close();
+  });
+  async function connect(cookie: string) {
+    let messages: ReturnType<typeof on>;
+    const socket = await app.injectWS(worldStreamPath, { headers: { cookie } }, {
+      onInit(connection) { messages = on(connection, "message"); },
+    });
+    sockets.push(socket);
+    const serverSocket = [...app.websocketServer.clients].at(-1)!;
+    return {
+      sendSnapshotRequest() { socket.send(JSON.stringify({ type: "requestSnapshot" })); },
+      disconnect() { serverSocket.emit("close", 1000, Buffer.alloc(0)); },
+      async next() {
+        const { value: [raw] } = await messages.next();
+        return worldMessageSchema.parse(JSON.parse(raw.toString()));
+      },
+    };
+  }
+  const cookie = (response: Awaited<ReturnType<typeof app.inject>>) =>
+    response.cookies.map(({ name, value }) => `${name}=${value}`).join("; ");
+  const organizer = { authorization: `Bearer ${key}` };
+  const observer = await connect(cookie(await app.inject({ method: "POST", url: sessionPath, payload: { key } })));
+  const snapshot = await observer.next();
+  assert.equal(snapshot.type, "snapshot");
+  assert.deepEqual(snapshot.engineers, []);
+  assert.ok(snapshot.entities.every(({ kind }) => kind !== "pedestrian" && kind !== "van"));
+  const banks = snapshot.locations?.filter((location) => location.kind === "bank");
+  assert.equal(banks?.length, 10);
+  assert.ok(banks.every((bank) => bank.atmStatus === "working" && bank.atmReport === undefined));
+  const cashFault = await app.inject({
+    method: "POST", url: equipmentPath, headers: organizer,
+    payload: { type: "equipment.setFault", commandId: "cash", equipmentId: "atm-07", faultId: "fault-cash-empty" },
+  });
+  assert.equal(cashFault.statusCode, 400);
+
+  const invitation = await app.inject({
+    method: "POST", url: invitationsPath, headers: organizer, payload: { playerId: "engineer-a" },
+  });
+  const playerCookie = cookie(await app.inject({
+    method: "POST", url: playerSessionPath, payload: { code: invitation.json().code },
+  }));
+  const player = await connect(playerCookie);
+  const joined = await observer.next();
+  assert.equal(joined.revision, snapshot.revision + 1);
+  assert.equal(joined.type, "engineersChanged");
+  assert.deepEqual(joined.engineers.map(({ id }) => id), ["engineer-a"]);
+  const playerSnapshot = await player.next();
+  assert.equal(playerSnapshot.type, "snapshot");
+  assert.equal(playerSnapshot.self?.playerId, "engineer-a");
+  const anotherTab = await connect(playerCookie);
+  assert.equal((await anotherTab.next()).revision, joined.revision);
+  player.disconnect();
+  anotherTab.disconnect();
+  const left = await observer.next();
+  assert.equal(left.type, "engineersChanged");
+  assert.deepEqual(left.engineers, []);
+
+  now += interval - 1;
+  observer.sendSnapshotRequest();
+  assert.equal((await observer.next()).revision, left.revision);
+  now += 1;
+  observer.sendSnapshotRequest();
+  const fault = await observer.next();
+  assert.equal(fault.type, "engineersChanged");
+  assert.equal(fault.revision, left.revision + 1);
+  const broken = fault.locations?.filter((bank) => bank.kind === "bank" && bank.atmStatus === "out_of_service");
+  assert.equal(broken?.length, 1);
+  assert.equal(broken[0].kind === "bank" && broken[0].atmReport, "offline");
+  assert.equal((await observer.next()).revision, fault.revision);
+  assert.equal((await (await connect(playerCookie)).next()).revision, fault.revision + 1);
+});
+
 test("only an organizer key issues a session or applies commands; the socket needs a session", async (t) => {
   const app = await buildServer(key);
   t.after(() => app.close());

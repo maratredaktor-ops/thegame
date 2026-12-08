@@ -7,7 +7,6 @@ import { atmStatusText } from "../locations/BankBranch";
 import type { Point } from "./map-geometry";
 
 const reportText: Record<AtmReport, string> = {
-  cash_empty: "Закончились купюры",
   receipts_empty: "Закончились чеки",
   offline: "Офлайн. Возможна проблема с питанием или связью.",
 };

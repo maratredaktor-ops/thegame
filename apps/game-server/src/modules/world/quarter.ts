@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { samplePolyline } from "@sbs/contracts";
 import type {
   ActivateRoadEvent, ClosedEdge, CommandResult, CreateEntity, EngineerView, EntityCommand, Location,
@@ -50,6 +51,7 @@ const noRoadClosures = new Set<string>();
 export function createQuarter(
   content: Quarter, navigation: NavigationContent, startedAt: number, pilot?: EngineerPilot,
   onEngineerArrival?: (arrival: EngineerArrival) => void,
+  liveGame?: { atmFaultIntervalMs: number },
 ) {
   const { roads, pedestrians, catalog } = navigation;
   let revision = 0;
@@ -66,7 +68,8 @@ export function createQuarter(
   const supplies = pilot && engineers && createSupplies(pilot, engineers.isAt);
   const banks = pilot?.locations.filter((location) => location.kind === "bank") ?? [];
   const spares = new Map(pilot?.engineers.map((engineer) => [engineer.id, engineer.spareLinkModules]));
-  const atms = new Map(banks.map((bank) => [bank.atm.id, createAtm(bank, engineers!.isAt, spares)]));
+  const atms = new Map(banks.map((bank) => [bank.atm.id, createAtm(bank, engineers!.isAt, spares, !liveGame)]));
+  let nextAtmFaultAt = liveGame && startedAt + liveGame.atmFaultIntervalMs;
   const selectedItems = new Map<string, string>();
 
   function locationState() {
@@ -134,7 +137,7 @@ export function createQuarter(
     signals.set(signal.id, signal);
     entities.set(signal.id, signal);
   }
-  for (const { id, profile, node } of navigation.initial) {
+  for (const { id, profile, node } of liveGame ? [] : navigation.initial) {
     if (entities.has(id)) throw new Error("Повтор идентификатора: " + id);
     pedestrianProfiles.set(id, profile);
     entities.set(id, spawn(id, "pedestrian", profile.label, node));
@@ -214,6 +217,7 @@ export function createQuarter(
     if (!entry) return rejected(404, "catalog_entry_not_found");
 
     if (entry.kind !== "barrier") {
+      if (liveGame) return rejected(400, "npc_disabled");
       const graph = entry.kind === "van" ? roads : pedestrians;
       const node = graph.nodes.get(command.spawnTargetId);
       if (!node || command.closesEdgeIds) return rejected(400, "invalid_spawn_target");
@@ -380,7 +384,7 @@ export function createQuarter(
     },
 
     nextTransitionAt(): number | undefined {
-      let earliest = engineers?.nextTransitionAt() ?? Infinity;
+      let earliest = Math.min(engineers?.nextTransitionAt() ?? Infinity, nextAtmFaultAt ?? Infinity);
       for (const trip of trips.values()) earliest = Math.min(earliest, transitionAt(trip));
       return Number.isFinite(earliest) ? earliest : undefined;
     },
@@ -399,7 +403,7 @@ export function createQuarter(
           changes.push(publishEngineers());
           continue;
         }
-        if (!next) return changes;
+        if (!next) break;
         const { id, trip, at } = next;
         const entity = travelerOnTrip(id);
         const [current, following, ...rest] = trip.edges;
@@ -415,6 +419,15 @@ export function createQuarter(
           changes.push(publishTraffic([begin(entity, through([following, ...rest], trip.target, at))]));
         }
       }
+      if (liveGame && nextAtmFaultAt !== undefined && nextAtmFaultAt <= now) {
+        nextAtmFaultAt = now + liveGame.atmFaultIntervalMs;
+        const working = [...atms.values()].filter((atm) => atm.publicStatus().atmStatus === "working");
+        if (working.length) {
+          working[randomInt(working.length)].reset("fault-power-off");
+          changes.push(publishEngineers());
+        }
+      }
+      return changes;
     },
   };
 }

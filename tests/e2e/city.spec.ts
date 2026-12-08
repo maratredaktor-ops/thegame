@@ -54,6 +54,7 @@ test("two browsers see the expanded city and only the repaired northern ATM swit
       await expect(tab.locator(".map-atm-pin")).toHaveCount(10);
       await expect(pin(tab, "Центральное отделение", true).locator(".map-atm-pin__shape"))
         .toHaveCSS("background-color", "rgb(22, 120, 76)");
+      await expect(pin(tab, "Восточное отделение", true)).toBeVisible();
     }
     const northernPin = pin(page, "Северное отделение");
     await expect(northernPin.locator(".map-atm-pin__shape")).toHaveCSS("background-color", "rgb(189, 51, 72)");
@@ -61,7 +62,6 @@ test("two browsers see the expanded city and only the repaired northern ATM swit
     for (const [branch, report] of [
       ["Северное отделение", "Офлайн. Возможна проблема с питанием или связью."],
       ["Садовое отделение", "Офлайн. Возможна проблема с питанием или связью."],
-      ["Восточное отделение", "Закончились купюры"],
       ["Речное отделение", "Закончились чеки"],
     ]) {
       await pin(page, branch).click();

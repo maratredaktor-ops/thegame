@@ -22,7 +22,8 @@ const voiceConfigured = !!(process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KE
 
 function servers(baseURL: string, serverPort: string, worldEnv: Record<string, string> = {}) {
   const backendEnv: Record<string, string> = {
-    ORGANIZER_KEY: "mvp-01-e2e", GAME_SERVER_PORT: serverPort, GAME_SERVER_HOST: "127.0.0.1", ...worldEnv,
+    ORGANIZER_KEY: "mvp-01-e2e", GAME_SERVER_PORT: serverPort, GAME_SERVER_HOST: "127.0.0.1",
+    GAME_PILOT_SCENARIO: "1", ...worldEnv,
   };
   const frontendEnv: Record<string, string> = {
     WEB_PORT: new URL(baseURL).port, WEB_HOST: "127.0.0.1", GAME_SERVER_PORT: serverPort,

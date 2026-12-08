@@ -4,7 +4,6 @@ import type { AtmFault, BankDefinition } from "../../content/engineer-trip";
 const faultReports: Record<AtmFault, AtmReport> = {
   "fault-power-off": "offline",
   "fault-link-module": "offline",
-  "fault-cash-empty": "cash_empty",
   "fault-receipts-empty": "receipts_empty",
 };
 
@@ -13,9 +12,10 @@ type Result = { error: string } | { equipmentFeedback: EquipmentFeedback; change
 
 export function createAtm(
   bank: BankDefinition, isAt: (playerId: string, branchId: string) => boolean | undefined, spares: Map<string, number>,
+  useScenarioFault = true,
 ) {
   const { atm } = bank;
-  let fault = atm.initialFault;
+  let fault = useScenarioFault ? atm.initialFault : undefined;
   let stage: Stage = fault ? "fault" : "working";
   let version = 0;
 
