@@ -1,6 +1,8 @@
 import { useEffect, useId } from "react";
 import type { CSSProperties } from "react";
 import type { AtmReport, WorldSnapshot } from "@sbs/contracts";
+import { AtmStatusEffect } from "../atm/AtmStatusEffect";
+import type { AtmEffect } from "../atm/AtmStatusEffect";
 import { atmStatusText } from "../locations/BankBranch";
 import type { Point } from "./map-geometry";
 
@@ -13,12 +15,13 @@ const reportText: Record<AtmReport, string> = {
 interface Props {
   quarter: WorldSnapshot;
   positions: ReadonlyMap<string, Point>;
+  atmEffects: ReadonlyMap<string, AtmEffect>;
   selectedId: string | undefined;
   onSelect: (id: string | undefined) => void;
   onWheel: (deltaY: number) => void;
 }
 
-export function AtmMarkers({ quarter, positions, selectedId, onSelect, onWheel }: Props) {
+export function AtmMarkers({ quarter, positions, atmEffects, selectedId, onSelect, onWheel }: Props) {
   const popupId = useId();
   const banks = quarter.locations?.filter((location) => location.kind === "bank") ?? (quarter.bank ? [quarter.bank] : []);
   const selected = banks.find(({ id }) => id === selectedId);
@@ -40,16 +43,17 @@ export function AtmMarkers({ quarter, positions, selectedId, onSelect, onWheel }
         const label = `${bank.label}: ${atmStatusText(bank.atmStatus)}`;
         const style = { left: point.x, top: point.y };
         const shape = <span className="map-atm-pin__shape" aria-hidden="true"><span>{working ? "✓" : "!"}</span></span>;
+        const effect = <AtmStatusEffect effect={atmEffects.get(bank.id)} status={bank.atmStatus} />;
         if (working) {
           return <span key={bank.id} className="map-atm-pin map-atm-pin--working" role="img" aria-label={label}
-            style={style}>{shape}</span>;
+            style={style}>{shape}{effect}</span>;
         }
         const expanded = bank.id === selectedId;
         return (
           <button key={bank.id} type="button" className="map-atm-pin" style={style} aria-label={label}
             aria-expanded={expanded} aria-controls={expanded ? popupId : undefined}
             onClick={() => onSelect(expanded ? undefined : bank.id)}>
-            {shape}
+            {shape}{effect}
           </button>
         );
       })}

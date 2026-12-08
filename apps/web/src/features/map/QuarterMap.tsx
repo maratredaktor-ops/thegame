@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type Phaser from "phaser";
 import type { WorldSnapshot } from "@sbs/contracts";
+import type { AtmEffect } from "../atm/AtmStatusEffect";
 import { AtmMarkers } from "./AtmMarkers";
 import type { Point } from "./map-geometry";
 import type { QuarterScene } from "./quarter-scene";
 
 interface Props {
   quarter: WorldSnapshot;
+  atmEffects: ReadonlyMap<string, AtmEffect>;
   serverTimeOffset: number;
   selectedId: string;
   onSelect: (id: string) => void;
@@ -65,7 +67,8 @@ export function QuarterMap(props: Props) {
   return (
     <div className="map">
       <div className="map-stage" ref={parent} onPointerDown={() => setSelectedAtm(undefined)} />
-      <AtmMarkers quarter={props.quarter} positions={atmPositions} selectedId={selectedAtm} onSelect={setSelectedAtm}
+      <AtmMarkers quarter={props.quarter} positions={atmPositions} atmEffects={props.atmEffects}
+        selectedId={selectedAtm} onSelect={setSelectedAtm}
         onWheel={(deltaY) => scene.current?.zoom(deltaY < 0 ? 1.12 : 1 / 1.12)} />
       {unavailable && <p className="map-error" role="alert">Карта недоступна.</p>}
       <div className="map-tools" aria-label="Управление камерой">

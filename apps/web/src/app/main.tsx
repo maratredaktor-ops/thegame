@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { CommunicationsState, EquipmentFeedback, Location, MobileEntity, PlayerCommandResult } from "@sbs/contracts";
+import { useAtmEffects } from "../features/atm/AtmStatusEffect";
+import { unlockAtmAudio } from "../features/atm/atm-sound";
 import { Communications, communicationErrors } from "../features/communications/Communications";
 import { atmStatusText, BankBranch } from "../features/locations/BankBranch";
 import { SupplyRoom } from "../features/locations/SupplyRoom";
@@ -112,6 +114,7 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [commsNotice, setCommsNotice] = useState("");
   const reportId = useRef<string>(undefined);
   const controls = useRef<ReturnType<typeof watchWorld>>(null);
+  const { effects: atmEffects, showAtmChanges } = useAtmEffects();
 
   useEffect(() => {
     const stream = watchWorld(setConnection, setQuarter, onSessionExpired, (reply) => {
@@ -121,10 +124,10 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
     }, setComms, (result) => {
       if (!result.ok) setCommsNotice(communicationErrors[result.error ?? ""] ?? "Действие связи недоступно.");
       else if (result.commandId === reportId.current) setCommsNotice("Жалоба отправлена.");
-    });
+    }, showAtmChanges);
     controls.current = stream;
     return () => { stream.stop(); controls.current = null; };
-  }, [onSessionExpired]);
+  }, [onSessionExpired, showAtmChanges]);
 
   const quarter = synced?.snapshot;
   const self = quarter?.self;
@@ -181,14 +184,15 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
       {synced && quarter && (
         <div className="quarter-layout">
           <section className="map-panel" aria-label="Карта квартала">
-            <QuarterMap quarter={quarter} serverTimeOffset={synced.serverTimeOffset} selectedId={selectedId} onSelect={select} />
+            <QuarterMap quarter={quarter} atmEffects={atmEffects} serverTimeOffset={synced.serverTimeOffset}
+              selectedId={selectedId} onSelect={select} />
           </section>
           <aside className="object-panel" aria-label={panel === "objects" ? "Объекты квартала" : "Инженер"}>
             {panel === "phone" && self ? (
               <EngineerPhone locations={locations} self={self} serverTimeOffset={synced.serverTimeOffset}
                 connected={connected} onCommand={send} here={here} onOpenLocation={() => setPanel("location")} />
             ) : panel === "location" && here?.kind === "bank" && self?.atm ? (
-              <BankBranch bank={here} atm={self.atm} connected={connected} feedback={equipmentFeedback}
+              <BankBranch bank={here} atm={self.atm} atmEffect={atmEffects.get(here.id)} connected={connected} feedback={equipmentFeedback}
                 onCommand={send} onClose={() => setPanel("objects")} />
             ) : panel === "location" && (here?.kind === "warehouse" || here?.kind === "office") && self?.cargo ? (
               <SupplyRoom location={here} cargo={self.cargo} connected={connected} feedback={inventoryFeedback}
@@ -306,6 +310,14 @@ const commandErrorText: Record<string, string> = {
 function App() {
   const [session, setSession] = useState<"checking" | "active" | "signIn">("checking");
   const onSessionExpired = useCallback(() => setSession("signIn"), []);
+
+  useEffect(() => {
+    const listeners = new AbortController();
+    const options = { capture: true, signal: listeners.signal };
+    window.addEventListener("click", unlockAtmAudio, options);
+    window.addEventListener("keydown", unlockAtmAudio, options);
+    return () => listeners.abort();
+  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
