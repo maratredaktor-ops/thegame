@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { z } from "zod";
 import { readMediaConfig } from "./modules/communications/livekit";
 import { buildServer } from "./transport/server";
 
@@ -10,9 +11,14 @@ const organizerKey = process.env.ORGANIZER_KEY ?? (
   credentials ? (await readFile(join(credentials, "organizer-key"), "utf8")).trim() : ""
 );
 const trustLocalProxy = process.env.GAME_SERVER_TRUST_LOCAL_PROXY === "1";
+const liveGame = process.env.GAME_PILOT_SCENARIO === "1" ? undefined : {
+  atmFaultIntervalMs: z.coerce.number().int().min(1).max(2147483).default(120)
+    .parse(process.env.GAME_ATM_FAULT_INTERVAL_SECONDS) * 1000,
+};
 const app = await buildServer(organizerKey, true, trustLocalProxy, readMediaConfig(process.env), {
   pilotAcceptance: process.env.GAME_PILOT_ACCEPTANCE === "1",
   cityMap: process.env.GAME_CITY_MAP === "1",
+  liveGame,
 });
 
 async function shutdown() {

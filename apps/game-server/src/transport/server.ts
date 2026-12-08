@@ -31,7 +31,9 @@ const sessionCookie = "sbs_session";
 
 export async function buildServer(
   organizerKey: string, logger = false, trustLocalProxy = false, mediaConfig?: MediaConfig,
-  { pilotAcceptance = false, cityMap = false } = {},
+  { pilotAcceptance = false, cityMap = false, liveGame }: {
+    pilotAcceptance?: boolean; cityMap?: boolean; liveGame?: { atmFaultIntervalMs: number };
+  } = {},
 ) {
   const organizer = createOrganizerAccess(organizerKey);
   const quarter = await loadQuarter(cityMap);
@@ -51,7 +53,7 @@ export async function buildServer(
   const world = createQuarter(quarter, navigation, Date.now(), pilot, ({ playerId, tripId, locationId, at }) => {
     const sessionId = activeSessions.get(playerId);
     if (sessionId) journal.record({ type: "travel.arrived", at, playerId, sessionId, tripId, objectId: locationId, result: "ok" });
-  });
+  }, liveGame);
   const app = Fastify({ logger, trustProxy: trustLocalProxy ? "127.0.0.1" : false });
   const listeners = new Map<WebSocket, { token: string; playerId?: string; sessionId?: string; commsLink?: string }>();
   const commsSockets = new Map<string, WebSocket>();
@@ -87,7 +89,7 @@ export async function buildServer(
     for (const [socket, listener] of listeners) {
       if (socket.readyState !== socket.OPEN) continue;
       if (!hasAccess(listener.token, Date.now())) {
-        disconnect(listener.token);
+        socket.close(1008, "session_expired");
         continue;
       }
       if (change.type === "engineersChanged") {
@@ -112,6 +114,10 @@ export async function buildServer(
       journal.record({
         type: "session.disconnected", at, sessionId: listener.sessionId, playerId: listener.playerId, result: "closed",
       });
+      if (liveGame && !closing && ![...listeners.values()].some(({ playerId }) => playerId === listener.playerId)) {
+        const left = world.deactivateEngineer(listener.playerId);
+        if (left) broadcast(left);
+      }
     }
     if (listener?.commsLink && listener.playerId) {
       commsSockets.delete(listener.commsLink);
@@ -199,8 +205,10 @@ export async function buildServer(
     const { id: sessionId, playerId } = redeemed.session;
     activeSessions.set(playerId, sessionId);
     journal.record({ type: "session.signedIn", at: now, sessionId, playerId, result: "ok" });
-    const joined = world.activateEngineer(playerId);
-    if (joined) broadcast(joined);
+    if (!liveGame) {
+      const joined = world.activateEngineer(playerId);
+      if (joined) broadcast(joined);
+    }
     setCookie(request, reply, redeemed.session.token, Math.ceil((redeemed.session.expiresAt - now) / 1000));
     scheduleTransition();
     return reply.code(204).send();
@@ -313,6 +321,10 @@ export async function buildServer(
 
     const now = Date.now();
     advance(now);
+    if (liveGame && playerId) {
+      const joined = world.activateEngineer(playerId);
+      if (joined) broadcast(joined);
+    }
     sendSnapshot(now);
     if (player && !hasConnection(player.id)) {
       journal.record({
@@ -438,5 +450,6 @@ export async function buildServer(
     return execute(command.data, reply);
   });
 
+  app.addHook("onReady", async () => { scheduleTransition(); });
   return app;
 }

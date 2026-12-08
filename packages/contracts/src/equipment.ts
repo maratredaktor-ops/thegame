@@ -3,7 +3,7 @@ import { z } from "zod";
 export const equipmentPath = "/api/v1/worlds/winter-pilot/equipment";
 
 export const atmStatusSchema = z.enum(["out_of_service", "working"]);
-export const atmReportSchema = z.enum(["cash_empty", "receipts_empty", "offline"]);
+export const atmReportSchema = z.enum(["receipts_empty", "offline"]);
 
 export const atmActionSchema = z.enum([
   "checkPower", "checkAntenna", "restorePower", "replaceLinkModule", "runSelfTest",

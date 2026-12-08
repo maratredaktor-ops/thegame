@@ -8,7 +8,7 @@ import { participantSpawn } from "./pilot-participants";
 import type { PilotParticipant } from "./pilot-participants";
 
 export const atmFaultSchema = z.enum([
-  "fault-power-off", "fault-link-module", "fault-cash-empty", "fault-receipts-empty",
+  "fault-power-off", "fault-link-module", "fault-receipts-empty",
 ]);
 export type AtmFault = z.infer<typeof atmFaultSchema>;
 
