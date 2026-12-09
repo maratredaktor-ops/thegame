@@ -108,11 +108,17 @@ export const quarterSchema = z.object({
 });
 
 export const sessionPath = "/api/v1/organizer/session";
+export const adminSessionPath = "/api/v1/admin/session";
 export const worldId = "winter-pilot";
 export const worldStreamPath = "/api/v1/worlds/winter-pilot/stream";
 
 export const sessionRequestSchema = z.strictObject({
   key: z.string().min(1).max(1024),
+});
+
+export const adminCredentialsSchema = z.strictObject({
+  login: z.string().trim().min(1).max(128),
+  password: z.string().min(1).max(1024),
 });
 
 export const createEntitySchema = z.strictObject({

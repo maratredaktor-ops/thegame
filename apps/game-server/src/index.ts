@@ -18,6 +18,8 @@ const liveGame = process.env.GAME_PILOT_SCENARIO === "1" ? undefined : {
 const app = await buildServer(organizerKey, true, trustLocalProxy, readMediaConfig(process.env), {
   pilotAcceptance: process.env.GAME_PILOT_ACCEPTANCE === "1",
   cityMap: process.env.GAME_CITY_MAP === "1",
+  adminLogin: process.env.ADMIN_LOGIN,
+  adminPassword: process.env.ADMIN_PASSWORD,
   liveGame,
 });
 

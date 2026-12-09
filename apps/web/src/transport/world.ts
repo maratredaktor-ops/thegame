@@ -1,11 +1,12 @@
 import {
   communicationsStateSchema, communicationResultSchema,
-  accessSessionPath, playerCommandResultSchema, playerSessionPath, sessionPath, snapshotRequestSchema,
+  accessSessionPath, adminSessionPath, gameEntryPath, playerCommandResultSchema, playerSessionPath, sessionPath, snapshotRequestSchema,
   worldId, worldMessageSchema, worldStreamPath,
 } from "@sbs/contracts";
 import type { AtmStatus, CommunicationCommand, CommunicationResult, CommunicationsState, PlayerCommand, PlayerCommandResult, WorldSnapshot } from "@sbs/contracts";
 
 export type Connection = "connecting" | "online" | "recovering" | "reconnecting";
+export type EntryMode = "engineer" | "admin" | "pilot";
 type WithoutCommandId<Command> = Command extends { commandId: string } ? Omit<Command, "commandId"> : never;
 export type PlayerAction = WithoutCommandId<PlayerCommand>;
 export type CommunicationAction = WithoutCommandId<CommunicationCommand>;
@@ -24,8 +25,17 @@ function banksIn(world: WorldSnapshot) {
   return world.locations?.filter((location) => location.kind === "bank") ?? (world.bank ? [world.bank] : []);
 }
 
-export function checkSession(signal: AbortSignal) {
-  return fetch(accessSessionPath, { signal, cache: "no-store" });
+export function checkSession(signal: AbortSignal, mode: EntryMode) {
+  const path = mode === "admin" ? adminSessionPath : mode === "engineer" ? gameEntryPath : accessSessionPath;
+  return fetch(path, { signal, cache: "no-store" });
+}
+
+export function enterGame(name: string, city: string) {
+  return fetch(gameEntryPath, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, city }),
+  });
 }
 
 export function startSession(credential: string, player = false) {
@@ -33,6 +43,30 @@ export function startSession(credential: string, player = false) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(player ? { code: credential } : { key: credential }),
+  });
+}
+
+export function startAdminSession(login: string, password: string) {
+  return fetch(adminSessionPath, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ login, password }),
+  });
+}
+
+export function endAdminSession() {
+  return fetch(adminSessionPath, { method: "DELETE" });
+}
+
+export function endPlayerSession() {
+  return fetch(playerSessionPath, { method: "DELETE" });
+}
+
+export function setLampState(entityId: string, lit: boolean) {
+  return fetch(`/api/v1/worlds/${worldId}/entities/${encodeURIComponent(entityId)}/commands`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ commandId: crypto.randomUUID(), type: "setState", lit }),
   });
 }
 
@@ -44,6 +78,7 @@ export function watchWorld(
   showCommunications: (state: CommunicationsState | undefined) => void,
   showCommunicationResult: (result: CommunicationResult) => void,
   showAtmChanges: (changes: AtmStatusChange[], revision: number) => void,
+  mode: EntryMode,
 ) {
   let socket: WebSocket;
   let retry: number;
@@ -54,6 +89,7 @@ export function watchWorld(
 
   function connect() {
     const url = new URL(worldStreamPath, window.location.href);
+    if (mode === "admin") url.searchParams.set("admin", "1");
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const current = new WebSocket(url);
     socket = current;
@@ -155,7 +191,7 @@ export function watchWorld(
       showCommunications(undefined);
       setConnection("reconnecting");
       retry = window.setTimeout(async () => {
-        const session = await checkSession(abort.signal).catch(() => undefined);
+        const session = await checkSession(abort.signal, mode).catch(() => undefined);
         if (abort.signal.aborted) return;
         if (session?.status === 401) {
           onSessionExpired();

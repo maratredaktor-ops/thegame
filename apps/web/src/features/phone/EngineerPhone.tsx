@@ -66,11 +66,13 @@ interface PhoneProps {
   connected: boolean;
   onCommand: (command: PlayerAction) => void;
   onOpenLocation: () => void;
+  logoutPending: boolean;
+  onLogout: () => void;
   here?: Location;
 }
 
 export function EngineerPhone({
-  locations, self, serverTimeOffset, connected, onCommand, onOpenLocation, here,
+  locations, self, serverTimeOffset, connected, onCommand, onOpenLocation, logoutPending, onLogout, here,
 }: PhoneProps) {
   const { travel, mission, cargo, vehicle, tools, selectedItem } = self;
   const bank = locations.find((location) => location.kind === "bank");
@@ -81,7 +83,12 @@ export function EngineerPhone({
 
   return (
     <section className="phone" aria-label="Смартфон инженера">
-      <h2>Смартфон</h2>
+      <header className="phone-header">
+        <h2>Смартфон</h2>
+        <button type="button" className="phone-button" disabled={logoutPending} onClick={onLogout}>
+          {logoutPending ? "Выход…" : "Выйти"}
+        </button>
+      </header>
       <section className="phone-section">
         <h3>Миссии</h3>
         {self.missions.length === 0 && <p>Доступных миссий пока нет.</p>}

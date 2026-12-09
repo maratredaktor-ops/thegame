@@ -15,11 +15,17 @@ export const sectionSchema = z.object({
 
 export const accessSessionPath = "/api/v1/session";
 export const playerSessionPath = "/api/v1/player/session";
+export const gameEntryPath = "/api/v1/player/entry";
 export const invitationsPath = "/api/v1/organizer/invitations";
 export const roadEventsPath = "/api/v1/worlds/winter-pilot/road-events";
 
 export const invitationIssueSchema = z.strictObject({ playerId: pilotId });
 export const invitationRedeemSchema = z.strictObject({ code: z.string().min(1).max(256) });
+export const gameEntrySchema = z.strictObject({
+  name: z.string().trim().min(1).max(128),
+  city: z.string().trim().max(128),
+});
+export type EngineerIdentity = z.infer<typeof gameEntrySchema>;
 export const roadEventCommandSchema = z.strictObject({
   type: z.literal("roadEvent.activate"),
   commandId: pilotId,

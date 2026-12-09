@@ -3,7 +3,8 @@ import cookie from "@fastify/cookie";
 import websocket from "@fastify/websocket";
 import {
   communicationCommandSchema, communicationsSubscribeSchema, journalPath, journalQuerySchema, reportsPath, voiceGrantPath, voiceGrantRequestSchema,
-  accessSessionPath, createEntitySchema, entityCommandSchema, equipmentPath, invitationIssueSchema,
+  accessSessionPath, adminCredentialsSchema, adminSessionPath, createEntitySchema, entityCommandSchema, equipmentPath,
+  gameEntryPath, gameEntrySchema, invitationIssueSchema,
   invitationRedeemSchema, invitationsPath, playerCommandSchema, playerSessionPath,
   roadEventCommandSchema, roadEventsPath, sessionPath, sessionRequestSchema, snapshotRequestSchema,
   worldId, worldStreamPath,
@@ -23,19 +24,23 @@ import { createCommunications } from "../modules/communications/service";
 import { createInvitations } from "../modules/access/invitations";
 import type { PlayerSession } from "../modules/access/invitations";
 import { createOrganizerAccess } from "../modules/access/organizer";
+import { adminSessionSeconds, createAdminAccess } from "../modules/access/admin";
 import { createQuarter } from "../modules/world/quarter";
 import { createJournal } from "../modules/world/journal";
 import type { OrganizerCommand, WorldUpdate } from "../modules/world/quarter";
 
 const sessionCookie = "sbs_session";
+const adminCookie = "sbs_admin_session";
 
 export async function buildServer(
   organizerKey: string, logger = false, trustLocalProxy = false, mediaConfig?: MediaConfig,
-  { pilotAcceptance = false, cityMap = false, liveGame }: {
+  { pilotAcceptance = false, cityMap = false, liveGame, adminLogin, adminPassword }: {
     pilotAcceptance?: boolean; cityMap?: boolean; liveGame?: { atmFaultIntervalMs: number };
+    adminLogin?: string; adminPassword?: string;
   } = {},
 ) {
   const organizer = createOrganizerAccess(organizerKey);
+  const admin = createAdminAccess(adminLogin, adminPassword);
   const quarter = await loadQuarter(cityMap);
   const participants = pilotAcceptance ? await loadPilotParticipants() : [];
   const navigation = await loadNavigationContent(quarter.size, participants, cityMap);
@@ -55,7 +60,9 @@ export async function buildServer(
     if (sessionId) journal.record({ type: "travel.arrived", at, playerId, sessionId, tripId, objectId: locationId, result: "ok" });
   }, liveGame);
   const app = Fastify({ logger, trustProxy: trustLocalProxy ? "127.0.0.1" : false });
-  const listeners = new Map<WebSocket, { token: string; playerId?: string; sessionId?: string; commsLink?: string }>();
+  const listeners = new Map<WebSocket, {
+    token: string; asAdmin: boolean; playerId?: string; sessionId?: string; commsLink?: string;
+  }>();
   const commsSockets = new Map<string, WebSocket>();
   const voiceZone = await loadVoiceZones(quarter.size, cityMap);
   const media = mediaConfig && createMediaRooms(mediaConfig, () => app.log.warn("Не удалось закрыть комнату LiveKit"));
@@ -88,7 +95,7 @@ export async function buildServer(
   function broadcast(change: WorldUpdate) {
     for (const [socket, listener] of listeners) {
       if (socket.readyState !== socket.OPEN) continue;
-      if (!hasAccess(listener.token, Date.now())) {
+      if (!hasAccess(listener.token, Date.now(), listener.asAdmin)) {
         socket.close(1008, "session_expired");
         continue;
       }
@@ -106,12 +113,12 @@ export async function buildServer(
     return [...listeners.values()].some((listener) => listener.sessionId === sessionId);
   }
 
-  function removeListener(socket: WebSocket) {
+  function removeListener(socket: WebSocket, signedOut = false) {
     const listener = listeners.get(socket);
     listeners.delete(socket);
     const at = Date.now();
     if (listener?.sessionId && listener.playerId && !hasConnection(listener.sessionId)) {
-      journal.record({
+      if (!signedOut) journal.record({
         type: "session.disconnected", at, sessionId: listener.sessionId, playerId: listener.playerId, result: "closed",
       });
       if (liveGame && !closing && ![...listeners.values()].some(({ playerId }) => playerId === listener.playerId)) {
@@ -125,23 +132,25 @@ export async function buildServer(
     }
   }
 
-  function disconnect(token: string) {
+  function disconnect(token: string, signedOut = false) {
     for (const [socket, listener] of listeners) {
       if (listener.token !== token) continue;
-      removeListener(socket);
+      removeListener(socket, signedOut);
       socket.close(1008, "session_expired");
     }
   }
 
+  function retirePlayerSession(session: PlayerSession, now: number, signedOut = false) {
+    disconnect(session.token, signedOut);
+    communications.expire(session.playerId, session.id, now);
+    activeSessions.delete(session.playerId);
+    seenConnections.delete(session.id);
+    const left = world.deactivateEngineer(session.playerId);
+    if (left) broadcast(left);
+  }
+
   function advance(now: number) {
-    for (const session of invites.expire(now)) {
-      disconnect(session.token);
-      communications.expire(session.playerId, session.id, now);
-      activeSessions.delete(session.playerId);
-      seenConnections.delete(session.id);
-      const left = world.deactivateEngineer(session.playerId);
-      if (left) broadcast(left);
-    }
+    for (const session of invites.expire(now)) retirePlayerSession(session, now);
     world.advance(now).forEach(broadcast);
     communications.advance(now);
   }
@@ -155,18 +164,41 @@ export async function buildServer(
     timer = setTimeout(() => {
       advance(Date.now());
       scheduleTransition();
-    }, Math.max(0, deadline - Date.now()));
+    }, Math.min(2_147_483_647, Math.max(0, deadline - Date.now())));
     timer.unref();
   }
 
-  function setCookie(request: FastifyRequest, reply: FastifyReply, token: string, maxAge?: number) {
-    reply.setCookie(sessionCookie, token, {
-      path: "/api/v1", httpOnly: true, sameSite: "strict", secure: request.protocol === "https", maxAge,
-    });
+  function cookieOptions(request: FastifyRequest) {
+    return { path: "/api/v1", httpOnly: true, sameSite: "strict" as const, secure: request.protocol === "https" };
   }
 
-  function hasAccess(token: string | undefined, now: number) {
+  function sameOrigin(request: FastifyRequest) {
+    const origin = request.headers.origin;
+    return !origin || origin === request.protocol + "://" + request.host;
+  }
+
+  function hasAccess(token: string | undefined, now: number, asAdmin = false) {
+    if (asAdmin) return !!admin?.hasSession(token, now);
     return organizer.hasSession(token) || !!invites.lookup(token, now);
+  }
+
+  function activatePlayer(session: PlayerSession) {
+    const joined = session.identity
+      ? world.registerEngineer(session.playerId, session.identity.name)
+      : world.activateEngineer(session.playerId);
+    if (joined) broadcast(joined);
+  }
+
+  function openPlayerSession(session: PlayerSession, now: number, request: FastifyRequest, reply: FastifyReply) {
+    const { id: sessionId, playerId } = session;
+    activeSessions.set(playerId, sessionId);
+    journal.record({ type: "session.signedIn", at: now, sessionId, playerId, result: "ok" });
+    if (!liveGame || hasConnection(sessionId)) activatePlayer(session);
+    reply.setCookie(sessionCookie, session.token, {
+      ...cookieOptions(request), maxAge: Math.ceil((session.expiresAt - now) / 1000),
+    });
+    scheduleTransition();
+    return reply.code(204).send();
   }
 
   app.get(accessSessionPath, (request, reply) => {
@@ -189,9 +221,60 @@ export async function buildServer(
       return reply.code(401).send({ error: "organizer_key_required" });
     }
     if (!organizer.hasSession(request.cookies[sessionCookie])) {
-      setCookie(request, reply, organizer.createSession());
+      reply.setCookie(sessionCookie, organizer.createSession(), cookieOptions(request));
     }
     return reply.code(204).send();
+  });
+
+  app.get(adminSessionPath, (request, reply) => {
+    if (!admin?.hasSession(request.cookies[adminCookie], Date.now())) {
+      return reply.code(401).send({ error: "admin_session_required" });
+    }
+    return reply.code(204).send();
+  });
+
+  app.post(adminSessionPath, (request, reply) => {
+    if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_not_allowed" });
+    if (!admin) return reply.code(503).send({ error: "admin_login_unavailable" });
+    const credentials = adminCredentialsSchema.safeParse(request.body);
+    if (!credentials.success || !admin.accepts(credentials.data)) {
+      return reply.code(401).send({ error: "admin_credentials_invalid" });
+    }
+    const now = Date.now();
+    if (!admin.hasSession(request.cookies[adminCookie], now)) {
+      reply.setCookie(adminCookie, admin.createSession(now), {
+        ...cookieOptions(request), maxAge: adminSessionSeconds,
+      });
+    }
+    return reply.code(204).send();
+  });
+
+  app.delete(adminSessionPath, (request, reply) => {
+    if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_not_allowed" });
+    const token = request.cookies[adminCookie];
+    if (token && admin?.hasSession(token, Date.now())) {
+      admin.revokeSession(token);
+      disconnect(token);
+    }
+    return reply.clearCookie(adminCookie, cookieOptions(request)).code(204).send();
+  });
+
+  app.get(gameEntryPath, (request, reply) => {
+    if (!invites.lookup(request.cookies[sessionCookie], Date.now())?.identity) {
+      return reply.code(401).send({ error: "engineer_profile_required" });
+    }
+    return reply.code(204).send();
+  });
+
+  app.post(gameEntryPath, (request, reply) => {
+    if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_not_allowed" });
+    const identity = gameEntrySchema.safeParse(request.body);
+    if (!identity.success) return reply.code(400).send({ error: "invalid_engineer_profile" });
+    const now = Date.now();
+    advance(now);
+    const token = request.cookies[sessionCookie];
+    if (invites.lookup(token, now)?.identity) return reply.code(204).send();
+    return openPlayerSession(invites.register(identity.data, token, now), now, request, reply);
   });
 
   app.post(playerSessionPath, (request, reply) => {
@@ -202,16 +285,22 @@ export async function buildServer(
     if (!redeemed) return reply.code(401).send({ error: "invitation_invalid" });
 
     if (redeemed.revokedToken) disconnect(redeemed.revokedToken);
-    const { id: sessionId, playerId } = redeemed.session;
-    activeSessions.set(playerId, sessionId);
-    journal.record({ type: "session.signedIn", at: now, sessionId, playerId, result: "ok" });
-    if (!liveGame) {
-      const joined = world.activateEngineer(playerId);
-      if (joined) broadcast(joined);
+    return openPlayerSession(redeemed.session, now, request, reply);
+  });
+
+  app.delete(playerSessionPath, (request, reply) => {
+    if (!sameOrigin(request)) return reply.code(403).send({ error: "origin_not_allowed" });
+    const now = Date.now();
+    const session = invites.lookup(request.cookies[sessionCookie], now);
+    if (session) {
+      invites.revoke(session);
+      retirePlayerSession(session, now, true);
+      journal.record({
+        type: "session.disconnected", at: now, sessionId: session.id, playerId: session.playerId, result: "signed_out",
+      });
+      scheduleTransition();
     }
-    setCookie(request, reply, redeemed.session.token, Math.ceil((redeemed.session.expiresAt - now) / 1000));
-    scheduleTransition();
-    return reply.code(204).send();
+    return reply.clearCookie(sessionCookie, cookieOptions(request)).code(204).send();
   });
 
   function executePlayerCommand(session: PlayerSession, command: PlayerCommand, at: number) {
@@ -253,28 +342,29 @@ export async function buildServer(
     return reply;
   }
 
-  app.get(worldStreamPath, {
+  app.get<{ Querystring: { admin?: string } }>(worldStreamPath, {
     websocket: true,
     preValidation(request, reply, done) {
-      const origin = request.headers.origin;
-      if (origin && origin !== request.protocol + "://" + request.host) {
+      if (!sameOrigin(request)) {
         void reply.code(403).send({ error: "origin_not_allowed" });
         return;
       }
-      if (!hasAccess(request.cookies[sessionCookie], Date.now())) {
+      const asAdmin = request.query.admin === "1";
+      if (!hasAccess(request.cookies[asAdmin ? adminCookie : sessionCookie], Date.now(), asAdmin)) {
         void reply.code(401).send({ error: "session_required" });
         return;
       }
       done();
     },
   }, (socket, request) => {
-    const token = request.cookies[sessionCookie];
-    if (!token || !hasAccess(token, Date.now())) {
+    const asAdmin = request.query.admin === "1";
+    const token = request.cookies[asAdmin ? adminCookie : sessionCookie];
+    if (!token || !hasAccess(token, Date.now(), asAdmin)) {
       socket.close(1008, "session_expired");
       return;
     }
 
-    const player = invites.lookup(token, Date.now());
+    const player = asAdmin ? undefined : invites.lookup(token, Date.now());
     const playerId = player?.playerId;
     const sendSnapshot = (now: number) => socket.send(JSON.stringify(world.snapshot(now, playerId)));
     socket.on("close", () => { removeListener(socket); scheduleTransition(); });
@@ -282,7 +372,7 @@ export async function buildServer(
     socket.on("message", (payload, isBinary) => {
       if (isBinary) return;
       const now = Date.now();
-      if (!hasAccess(token, now)) {
+      if (!hasAccess(token, now, asAdmin)) {
         disconnect(token);
         return;
       }
@@ -296,7 +386,7 @@ export async function buildServer(
       if (snapshotRequestSchema.safeParse(message).success) {
         sendSnapshot(now);
       } else {
-        const session = invites.lookup(token, now);
+        const session = asAdmin ? undefined : invites.lookup(token, now);
         const listener = listeners.get(socket);
         if (session && listener && communicationsSubscribeSchema.safeParse(message).success) {
           listener.commsLink ??= randomUUID();
@@ -321,10 +411,7 @@ export async function buildServer(
 
     const now = Date.now();
     advance(now);
-    if (liveGame && playerId) {
-      const joined = world.activateEngineer(playerId);
-      if (joined) broadcast(joined);
-    }
+    if (liveGame && player) activatePlayer(player);
     sendSnapshot(now);
     if (player && !hasConnection(player.id)) {
       journal.record({
@@ -333,13 +420,14 @@ export async function buildServer(
       });
       seenConnections.add(player.id);
     }
-    listeners.set(socket, { token, playerId, sessionId: player?.id });
+    listeners.set(socket, { token, asAdmin, playerId, sessionId: player?.id });
     scheduleTransition();
   });
 
   function organizerAuthorized(request: FastifyRequest) {
     const authorization = request.headers.authorization;
-    return authorization?.startsWith("Bearer ") && organizer.acceptsKey(authorization.slice("Bearer ".length));
+    if (authorization?.startsWith("Bearer ") && organizer.acceptsKey(authorization.slice("Bearer ".length))) return true;
+    return sameOrigin(request) && !!admin?.hasSession(request.cookies[adminCookie], Date.now());
   }
 
   app.post(voiceGrantPath, async (request, reply) => {

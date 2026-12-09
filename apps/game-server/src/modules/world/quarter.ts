@@ -320,6 +320,14 @@ export function createQuarter(
       return engineers?.activate(id) ? publishEngineers() : undefined;
     },
 
+    registerEngineer(id: string, label: string) {
+      const base = pilot?.engineers.find((profile) => profile.id === id) ?? pilot?.engineers[0];
+      if (!base || !engineers) throw new Error("Сценарий инженера не загружен");
+      const profile = { ...base, id, label };
+      if (!spares.has(id)) spares.set(id, profile.spareLinkModules);
+      return engineers.activate(id, profile) ? publishEngineers() : undefined;
+    },
+
     deactivateEngineer(id: string) {
       return engineers?.deactivate(id) ? publishEngineers() : undefined;
     },

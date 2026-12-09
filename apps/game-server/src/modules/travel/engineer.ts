@@ -300,14 +300,15 @@ export function createEngineerTravel(
   }
 
   return {
-    activate(playerId: string) {
+    activate(playerId: string, registration?: EngineerProfile) {
       const existing = engineers.get(playerId);
       if (existing) {
-        if (existing.visible) return false;
+        const changed = !existing.visible || !!registration && existing.profile.label !== registration.label;
+        if (registration) existing.profile = registration;
         existing.visible = true;
-        return true;
+        return changed;
       }
-      const profile = profiles.get(playerId);
+      const profile = registration ?? profiles.get(playerId);
       if (!profile) return false;
       const { x, y } = roads.nodes.get(profile.spawnNodeId)!;
       engineers.set(playerId, {

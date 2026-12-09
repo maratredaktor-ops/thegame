@@ -250,6 +250,13 @@ button.map-atm-pin { pointer-events: auto; cursor: pointer; }
   gap: 12px;
 }
 
+.phone-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .phone-section, .mission-card {
   display: grid;
   gap: 8px;

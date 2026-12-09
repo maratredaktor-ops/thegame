@@ -67,7 +67,7 @@ async function setupPlayer(browser, api, id) {
   await context.addInitScript(instrumentPilot, { phrases, forceRelay });
   const page = await context.newPage();
   const code = await invite(api, id);
-  await page.goto(origin.href);
+  await page.goto(new URL("/pilot", origin).href);
   await button(page, "Инженер").click();
   await page.getByLabel("Код приглашения").fill(code);
   await button(page, "Войти").click();

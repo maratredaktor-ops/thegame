@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { CommunicationsState, EquipmentFeedback, Location, MobileEntity, PlayerCommandResult } from "@sbs/contracts";
+import { EngineerEntry } from "../features/access/EngineerEntry";
 import { useAtmEffects } from "../features/atm/AtmStatusEffect";
 import { unlockAtmAudio } from "../features/atm/atm-sound";
 import { Communications, communicationErrors } from "../features/communications/Communications";
@@ -10,8 +11,8 @@ import { SupplyRoom } from "../features/locations/SupplyRoom";
 import { gateStatusText, VehicleLocation } from "../features/locations/VehicleLocation";
 import { QuarterMap } from "../features/map/QuarterMap";
 import { EngineerPhone, TripStatus } from "../features/phone/EngineerPhone";
-import { checkSession, startSession, watchWorld } from "../transport/world";
-import type { CommunicationAction, Connection, PlayerAction, SyncedQuarter } from "../transport/world";
+import { checkSession, endAdminSession, endPlayerSession, setLampState, startAdminSession, startSession, watchWorld } from "../transport/world";
+import type { CommunicationAction, Connection, EntryMode, PlayerAction, SyncedQuarter } from "../transport/world";
 import "./style.css";
 
 const connectionText: Record<Connection, string> = {
@@ -21,7 +22,7 @@ const connectionText: Record<Connection, string> = {
   reconnecting: "Переподключение",
 };
 
-function SignIn({ onSuccess }: { onSuccess: () => void }) {
+function SignIn({ asAdmin, onSuccess }: { asAdmin: boolean; onSuccess: () => void }) {
   const [isPlayer, setIsPlayer] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -29,20 +30,29 @@ function SignIn({ onSuccess }: { onSuccess: () => void }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const key = new FormData(form).get("key");
-    if (pending || typeof key !== "string" || !key) return;
+    if (pending) return;
+    const data = new FormData(form);
+    const key = String(data.get(asAdmin ? "password" : "key") ?? "");
+    const login = String(data.get("login") ?? "").trim();
+    if (!key || (asAdmin && !login)) {
+      if (asAdmin) setError("Введите логин и пароль.");
+      return;
+    }
     setPending(true);
     setError("");
 
     try {
-      const response = await startSession(key, isPlayer);
+      const response = asAdmin ? await startAdminSession(login, key) : await startSession(key, isPlayer);
       if (response.status === 204) {
         form.reset();
         onSuccess();
         return;
       }
       if (response.status === 401) {
-        setError(isPlayer ? "Приглашение недействительно или истекло." : "Неверный ключ организатора.");
+        if (asAdmin) setError("Неверный логин или пароль.");
+        else setError(isPlayer ? "Приглашение недействительно или истекло." : "Неверный ключ организатора.");
+      } else if (asAdmin && response.status === 503) {
+        setError("Вход администратора пока недоступен.");
       } else {
         setError("Сессия недоступна.");
       }
@@ -56,17 +66,28 @@ function SignIn({ onSuccess }: { onSuccess: () => void }) {
   return (
     <main className="signin">
       <form className="signin-card" onSubmit={submit}>
-        <h1>Зимний квартал</h1>
-        <div className="role-switch" aria-label="Способ входа">
-          <button type="button" aria-pressed={!isPlayer} onClick={() => { setIsPlayer(false); setError(""); }}>
-            Организатор
-          </button>
-          <button type="button" aria-pressed={isPlayer} onClick={() => { setIsPlayer(true); setError(""); }}>
-            Инженер
-          </button>
-        </div>
-        <label htmlFor="organizer-key">{isPlayer ? "Код приглашения" : "Ключ организатора"}</label>
-        <input key={String(isPlayer)} id="organizer-key" name="key" type="password" autoComplete="off" maxLength={1024} required />
+        <h1>{asAdmin ? "Вход администратора" : "Зимний квартал"}</h1>
+        {asAdmin ? (
+          <>
+            <label htmlFor="admin-login">Логин</label>
+            <input id="admin-login" name="login" autoComplete="username" maxLength={128} required />
+            <label htmlFor="admin-password">Пароль</label>
+            <input id="admin-password" name="password" type="password" autoComplete="current-password" maxLength={1024} required />
+          </>
+        ) : (
+          <>
+            <div className="role-switch" aria-label="Способ входа">
+              <button type="button" aria-pressed={!isPlayer} onClick={() => { setIsPlayer(false); setError(""); }}>
+                Организатор
+              </button>
+              <button type="button" aria-pressed={isPlayer} onClick={() => { setIsPlayer(true); setError(""); }}>
+                Инженер
+              </button>
+            </div>
+            <label htmlFor="organizer-key">{isPlayer ? "Код приглашения" : "Ключ организатора"}</label>
+            <input key={String(isPlayer)} id="organizer-key" name="key" type="password" autoComplete="off" maxLength={1024} required />
+          </>
+        )}
         <button type="submit" disabled={pending}>{pending ? "Вход…" : "Войти"}</button>
         {error && <p className="error" role="alert">{error}</p>}
       </form>
@@ -100,12 +121,14 @@ function TravelerDetails({ traveler }: { traveler: MobileEntity }) {
   );
 }
 
-function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
+function QuarterView({ mode, onSessionExpired }: { mode: EntryMode; onSessionExpired: () => void }) {
+  const asAdmin = mode === "admin";
   const [synced, setQuarter] = useState<SyncedQuarter>();
   const [connection, setConnection] = useState<Connection>("connecting");
   const [selectedId, setSelectedId] = useState("lamp-01");
   const [panel, setPanel] = useState<"objects" | "phone" | "location">("objects");
   const [commandError, setCommandError] = useState("");
+  const [httpActionPending, setHttpActionPending] = useState(false);
   const [equipmentFeedback, setEquipmentFeedback] = useState<EquipmentFeedback>();
   const [inventoryFeedback, setInventoryFeedback] = useState<PlayerCommandResult["inventoryFeedback"]>();
   const [comms, setComms] = useState<CommunicationsState>();
@@ -124,10 +147,10 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
     }, setComms, (result) => {
       if (!result.ok) setCommsNotice(communicationErrors[result.error ?? ""] ?? "Действие связи недоступно.");
       else if (result.commandId === reportId.current) setCommsNotice("Жалоба отправлена.");
-    }, showAtmChanges);
+    }, showAtmChanges, mode);
     controls.current = stream;
     return () => { stream.stop(); controls.current = null; };
-  }, [onSessionExpired, showAtmChanges]);
+  }, [mode, onSessionExpired, showAtmChanges]);
 
   const quarter = synced?.snapshot;
   const self = quarter?.self;
@@ -166,6 +189,26 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
     controls.current?.send(command);
   }
 
+  async function runHttpAction(action: () => Promise<Response>, error: string, onSuccess?: () => void) {
+    setHttpActionPending(true);
+    setCommandError("");
+    try {
+      const response = await action();
+      if (response.status === 401) onSessionExpired();
+      else if (response.ok) onSuccess?.();
+      else setCommandError(error);
+    } catch {
+      setCommandError("Сервер недоступен. Попробуйте ещё раз.");
+    } finally {
+      setHttpActionPending(false);
+    }
+  }
+
+  function signOut() {
+    void runHttpAction(asAdmin ? endAdminSession : endPlayerSession,
+      "Не удалось выйти из игры. Попробуйте ещё раз.", onSessionExpired);
+  }
+
   return (
     <main className="quarter">
       <header className="quarter-header">
@@ -173,6 +216,10 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
         <div className="world-status">
           <span className={"connection " + connection} role="status">{connectionText[connection]}</span>
           {quarter && <span className="revision">Ревизия <output aria-label="Ревизия">{quarter.revision}</output></span>}
+          {asAdmin && <>
+            <span>Администратор</span>
+            <button type="button" className="phone-toggle" disabled={httpActionPending} onClick={signOut}>Выйти</button>
+          </>}
           {self && panel !== "phone" && synced && <TripStatus travel={self.travel} serverTimeOffset={synced.serverTimeOffset} />}
           {self && <button type="button" className="phone-toggle" onClick={() => setPanel(panel === "phone" ? "objects" : "phone")}>
             {panel === "phone" ? "Карта" : "Смартфон"}
@@ -190,7 +237,8 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
           <aside className="object-panel" aria-label={panel === "objects" ? "Объекты квартала" : "Инженер"}>
             {panel === "phone" && self ? (
               <EngineerPhone locations={locations} self={self} serverTimeOffset={synced.serverTimeOffset}
-                connected={connected} onCommand={send} here={here} onOpenLocation={() => setPanel("location")} />
+                connected={connected} onCommand={send} here={here} onOpenLocation={() => setPanel("location")}
+                logoutPending={httpActionPending} onLogout={signOut} />
             ) : panel === "location" && here?.kind === "bank" && self?.atm ? (
               <BankBranch bank={here} atm={self.atm} atmEffect={atmEffects.get(here.id)} connected={connected} feedback={equipmentFeedback}
                 onCommand={send} onClose={() => setPanel("objects")} />
@@ -236,9 +284,18 @@ function QuarterView({ onSessionExpired }: { onSessionExpired: () => void }) {
                       <output aria-label="Состояние шлагбаума">{gateStatusText(selectedLocation.gateOpen)}</output>
                     )}
                     {selected.kind === "lamp" && (
-                      <output className={selected.lit ? "lamp lit" : "lamp"} aria-label="Состояние фонаря">
-                        {selected.lit ? "Включён" : "Выключен"}
-                      </output>
+                      <>
+                        <output className={selected.lit ? "lamp lit" : "lamp"} aria-label="Состояние фонаря">
+                          {selected.lit ? "Включён" : "Выключен"}
+                        </output>
+                        {asAdmin && (
+                          <button type="button" className="phone-button" disabled={!connected || httpActionPending}
+                            onClick={() => void runHttpAction(() => setLampState(selected.id, !selected.lit),
+                              "Действие администратора недоступно.")}>
+                            {selected.lit ? "Выключить фонарь" : "Включить фонарь"}
+                          </button>
+                        )}
+                      </>
                     )}
                     {self && selectedLocation && selectedLocation.id !== here?.id &&
                         self.travel.status !== "moving" && self.travel.status !== "waiting" && (
@@ -308,6 +365,8 @@ const commandErrorText: Record<string, string> = {
 };
 
 function App() {
+  const path = window.location.pathname.replace(/\/$/, "");
+  const mode: EntryMode = path === "/admin" ? "admin" : path === "/pilot" ? "pilot" : "engineer";
   const [session, setSession] = useState<"checking" | "active" | "signIn">("checking");
   const onSessionExpired = useCallback(() => setSession("signIn"), []);
 
@@ -321,13 +380,17 @@ function App() {
 
   useEffect(() => {
     const abort = new AbortController();
-    void checkSession(abort.signal)
+    void checkSession(abort.signal, mode)
       .then((response) => setSession(response.status === 204 ? "active" : "signIn"))
       .catch(() => {
         if (!abort.signal.aborted) setSession("signIn");
       });
     return () => abort.abort();
-  }, []);
+  }, [mode]);
+
+  if (mode === "engineer" && session === "signIn") {
+    return <EngineerEntry onSuccess={() => setSession("active")} />;
+  }
 
   return (
     <>
@@ -336,8 +399,8 @@ function App() {
         <span>Выездная служба</span>
       </div>
       {session === "checking" && <p className="checking" role="status">Проверка сессии…</p>}
-      {session === "signIn" && <SignIn onSuccess={() => setSession("active")} />}
-      {session === "active" && <QuarterView onSessionExpired={onSessionExpired} />}
+      {session === "signIn" && <SignIn asAdmin={mode === "admin"} onSuccess={() => setSession("active")} />}
+      {session === "active" && <QuarterView mode={mode} onSessionExpired={onSessionExpired} />}
     </>
   );
 }

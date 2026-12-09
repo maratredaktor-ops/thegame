@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const quarterURL = "http://127.0.0.1:4173";
+const entryURL = "http://127.0.0.1:4189";
 const engineerURL = "http://127.0.0.1:4174";
 const equipmentURL = "http://127.0.0.1:4175";
 const locationsURL = "http://127.0.0.1:4178";
@@ -19,6 +20,7 @@ const firefoxOptions = {
   },
 };
 const voiceConfigured = !!(process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET);
+const pilot = (url: string) => url + "/pilot";
 
 function servers(baseURL: string, serverPort: string, worldEnv: Record<string, string> = {}) {
   const backendEnv: Record<string, string> = {
@@ -43,26 +45,28 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_EXECUTABLE },
   },
   projects: [
-    { name: "quarter", testMatch: "**/quarter.spec.ts", use: { baseURL: quarterURL } },
-    { name: "city", testMatch: "**/city.spec.ts", use: { baseURL: cityURL } },
-    { name: "traffic", testMatch: "**/traffic.spec.ts", use: { baseURL: trafficURL } },
-    { name: "engineer", testMatch: "**/engineer.spec.ts", use: { baseURL: engineerURL } },
-    { name: "equipment", testMatch: "**/equipment.spec.ts", use: { baseURL: equipmentURL } },
-    { name: "locations", testMatch: "**/locations.spec.ts", use: { baseURL: locationsURL } },
-    { name: "inventory", testMatch: "**/inventory.spec.ts", use: { baseURL: inventoryURL } },
+    { name: "entry", testMatch: "**/entry.spec.ts", use: { baseURL: entryURL } },
+    { name: "admin", testMatch: "**/admin.spec.ts", use: { baseURL: entryURL } },
+    { name: "quarter", testMatch: "**/quarter.spec.ts", use: { baseURL: pilot(quarterURL) } },
+    { name: "city", testMatch: "**/city.spec.ts", use: { baseURL: pilot(cityURL) } },
+    { name: "traffic", testMatch: "**/traffic.spec.ts", use: { baseURL: pilot(trafficURL) } },
+    { name: "engineer", testMatch: "**/engineer.spec.ts", use: { baseURL: pilot(engineerURL) } },
+    { name: "equipment", testMatch: "**/equipment.spec.ts", use: { baseURL: pilot(equipmentURL) } },
+    { name: "locations", testMatch: "**/locations.spec.ts", use: { baseURL: pilot(locationsURL) } },
+    { name: "inventory", testMatch: "**/inventory.spec.ts", use: { baseURL: pilot(inventoryURL) } },
     ...(firefoxEnabled ? [
       { name: "quarter-firefox", testMatch: "**/traffic.spec.ts", use: {
-        browserName: "firefox" as const, baseURL: firefoxURL, launchOptions: firefoxOptions,
+        browserName: "firefox" as const, baseURL: pilot(firefoxURL), launchOptions: firefoxOptions,
       } },
       ...(voiceConfigured ? [{ name: "voice-firefox", testMatch: "**/voice.spec.ts", use: {
-        browserName: "firefox" as const, baseURL: "http://127.0.0.1:4184", launchOptions: firefoxOptions,
+        browserName: "firefox" as const, baseURL: pilot("http://127.0.0.1:4184"), launchOptions: firefoxOptions,
       } }] : []),
     ] : []),
     ...(voiceConfigured ? [{
       name: "voice",
       testMatch: "**/voice.spec.ts",
       use: {
-        baseURL: voiceURL,
+        baseURL: pilot(voiceURL),
         launchOptions: {
           executablePath: process.env.CHROMIUM_EXECUTABLE,
           args: [
@@ -75,6 +79,9 @@ export default defineConfig({
     }] : []),
   ],
   webServer: [
+    ...servers(entryURL, "3329", {
+      ADMIN_LOGIN: "test-admin", ADMIN_PASSWORD: "admin-test-secret", GAME_CITY_MAP: "1", GAME_PILOT_SCENARIO: "0",
+    }),
     ...servers(quarterURL, "3301"), ...servers(engineerURL, "3302"), ...servers(equipmentURL, "3303"), ...servers(inventoryURL, "3305"),
     ...servers(locationsURL, "3318"),
     ...servers(trafficURL, "3322"),
