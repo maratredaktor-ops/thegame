@@ -7,8 +7,9 @@ import {
 import {
   loadBankCrossing, prepareBankCrossing, spruceTexture, texturedBankId, texturedSpruceId,
 } from "./bank-crossing-art";
-import { corners, project } from "./map-geometry";
+import { corners, mapFrame, project } from "./map-geometry";
 import type { Footprint, Point } from "./map-geometry";
+import { drawWaterfront } from "./waterfront-art";
 
 type Graphics = Phaser.GameObjects.Graphics;
 type SceneEntity = WorldEntity | EngineerMarker;
@@ -227,6 +228,8 @@ export class QuarterScene extends Phaser.Scene {
 
   create() {
     this.ground = this.add.graphics();
+    const { size, waterfront } = this.quarter;
+    if (waterfront) drawWaterfront(this.add.graphics().setDepth(1), size, waterfront);
     this.markings = this.add.graphics().setDepth(2);
     this.graphics = this.add.graphics().setDepth(3);
     prepareVanSprite(this);
@@ -303,10 +306,9 @@ export class QuarterScene extends Phaser.Scene {
     if (!this.ready) return;
     this.centered = true;
     const camera = this.cameras.main;
-    const size = this.quarter.size;
-    const center = project(size.width / 2, size.depth / 2);
+    const { center } = mapFrame(this.quarter);
     camera.setZoom(this.fitZoom());
-    camera.centerOn(center.x, center.y - 28);
+    camera.centerOn(center.x, center.y);
     this.updateAtmPositions();
   }
 
@@ -329,9 +331,9 @@ export class QuarterScene extends Phaser.Scene {
   }
 
   private fitZoom() {
-    const { width, depth } = this.quarter.size;
+    const { width, height } = mapFrame(this.quarter);
     const camera = this.cameras.main;
-    return Math.min(camera.width / ((width + depth) * 64 + 82), camera.height / ((width + depth) * 32 + 105), 1);
+    return Math.min(camera.width / width, camera.height / height, 1);
   }
 
   update() {

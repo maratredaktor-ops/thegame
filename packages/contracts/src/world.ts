@@ -95,6 +95,10 @@ export const quarterSchema = z.object({
   worldId: id,
   name: z.string().min(1),
   mapArt: z.literal("bank-crossing").optional(),
+  waterfront: z.object({
+    promenadeDepth: z.number().positive(),
+    riverDepth: z.number().positive(),
+  }).optional(),
   size: z.object({ width: z.number().positive(), depth: z.number().positive() }),
   surfaces: z.array(footprint.extend({
     kind: z.enum(["walkway", "road", "square"]),

@@ -11,6 +11,7 @@ export async function loadQuarter(cityMap = false) {
     const city = cityMapSchema.parse(JSON.parse(await readFile(file, "utf8")));
     quarter.name = city.name;
     quarter.mapArt = city.mapArt;
+    quarter.waterfront = city.waterfront;
     quarter.size = city.size;
     quarter.surfaces = [
       ...city.surfaces.filter(({ kind }) => kind === "walkway"),

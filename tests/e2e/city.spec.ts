@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { invitationsPath, worldMessageSchema, worldStreamPath } from "@sbs/contracts";
 import type { WorldSnapshot } from "@sbs/contracts";
+import { mapFrame, project } from "../../apps/web/src/features/map/map-geometry";
 
 const organizerHeaders = { Authorization: "Bearer mvp-01-e2e" };
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -45,6 +46,9 @@ test("two browsers see the expanded city and only the repaired northern ATM swit
     await expect.poll(() => snapshot?.entities.filter(({ kind }) => kind === "crossing").length).toBe(9);
     expect(snapshot?.locations?.filter(({ kind }) => kind === "bank")).toHaveLength(10);
     expect(snapshot?.mapArt).toBe("bank-crossing");
+    const city = snapshot;
+    if (!city?.waterfront) throw new Error("В снимке города отсутствует набережная");
+    const { waterfront } = city;
 
     const pin = (tab: Page, branch: string, working = false) => tab.getByLabel(
       branch + (working ? ": Банкомат в работе" : ": Банкомат неисправен"), { exact: true },
@@ -77,7 +81,8 @@ test("two browsers see the expanded city and only the repaired northern ATM swit
 
     const canvas = page.locator(".map-stage canvas");
     await expect.poll(() => [...artwork].sort()).toEqual(["bank.webp", "ded-moroz.webp", "ground.webp", "spruce.webp", "van.webp"]);
-    const fullMap = await canvas.screenshot();
+    const fullMapPath = test.info().outputPath("winter-city.png");
+    const fullMap = await canvas.screenshot({ path: fullMapPath });
     const pinAtFit = await northernPin.boundingBox();
     await button(page, "Приблизить").click();
     await expect.poll(() => northernPin.boundingBox()).not.toEqual(pinAtFit);
@@ -89,17 +94,43 @@ test("two browsers see the expanded city and only the repaired northern ATM swit
     await button(page, "Показать весь квартал").click();
     await expect.poll(() => northernPin.boundingBox()).toEqual(pinAtFit);
     await expect.poll(async () => (await canvas.screenshot()).equals(zoomed)).toBe(false);
-    await test.info().attach("Зимний город 3×3", { body: fullMap, contentType: "image/png" });
+    await test.info().attach("Зимний город 3×3", { path: fullMapPath, contentType: "image/png" });
 
     const view = await canvas.boundingBox();
     if (!view) throw new Error("Карта недоступна");
-    const fit = Math.min(view.width / (66 * 64 + 82), view.height / (66 * 32 + 105), 1);
-    const center = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
-    // At fit zoom drag the camera from the city center (128, 1028) to the bank area (110, 295).
-    await page.mouse.move(center.x, center.y - 100);
-    await page.mouse.down();
-    await page.mouse.move(center.x + 18 * fit, center.y - 100 + 733 * fit, { steps: 6 });
-    await page.mouse.up();
+    const frame = mapFrame(city);
+    const fit = Math.min(view.width / frame.width, view.height / frame.height, 1);
+    const dragStart = { x: view.x + view.width * 0.25, y: view.y + view.height * 0.25 };
+    const focus = async (x: number, y: number) => {
+      await page.mouse.move(dragStart.x, dragStart.y);
+      await page.mouse.down();
+      await page.mouse.move(
+        dragStart.x + (frame.center.x - x) * fit,
+        dragStart.y + (frame.center.y - y) * fit,
+        { steps: 6 },
+      );
+      await page.mouse.up();
+    };
+
+    const river = project(19, city.size.depth + waterfront.promenadeDepth + waterfront.riverDepth * 0.62);
+    await expect.poll(() => canvas.evaluate((surface: HTMLCanvasElement, { x, y }) => {
+      const pixels = surface.getContext("2d")?.getImageData(Math.round(x) - 5, Math.round(y) - 5, 10, 10).data;
+      return pixels && pixels.filter((value, index) =>
+        index % 4 === 0 && value < 40 && pixels[index + 2] > 83 && pixels[index + 2] - pixels[index + 1] > 24,
+      ).length;
+    }, { x: view.width / 2 + (river.x - frame.center.x) * fit,
+      y: view.height / 2 + (river.y + 26 - frame.center.y) * fit })).toBeGreaterThan(60);
+
+    const promenade = project(8.7, city.size.depth + waterfront.promenadeDepth);
+    await focus(promenade.x, promenade.y - 12);
+    for (let step = 0; step < 5; step += 1) await button(page, "Приблизить").click();
+    const waterfrontPath = test.info().outputPath("winter-waterfront.png");
+    await canvas.screenshot({ path: waterfrontPath });
+    await test.info().attach("Зимняя набережная вблизи", { path: waterfrontPath, contentType: "image/png" });
+    await button(page, "Показать весь квартал").click();
+    await expect.poll(() => northernPin.boundingBox()).toEqual(pinAtFit);
+
+    await focus(110, 295);
     const zoomSteps = 8;
     for (let step = 0; step < zoomSteps; step += 1) await button(page, "Приблизить").click();
     const detailZoom = Math.min(1.6, fit * 1.2 ** zoomSteps);

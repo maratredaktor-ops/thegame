@@ -1,6 +1,7 @@
 {
   "name": "Зимний город",
   "mapArt": "bank-crossing",
+  "waterfront": {"promenadeDepth": 1.65, "riverDepth": 4.2},
   "size": {"width": 35, "depth": 31},
   "surfaces": [
     {"kind": "walkway", "x": 13, "y": 4.7, "width": 22, "depth": 3.2},
